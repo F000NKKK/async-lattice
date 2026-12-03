@@ -1,0 +1,12 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.100"
+license = "MPL-2.0"
+repository = "https://github.com/F000NKKK/async-lattice"
+
+# 0.1.0 publishes a single crate. Downstream Lattice crates will depend on it
+# by path, so no workspace-level dependency alias is declared here.

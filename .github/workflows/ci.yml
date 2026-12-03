@@ -1,0 +1,96 @@
+name: CI
+
+# Baseline CI for the standalone async-lattice repository. The public API is
+# feature-free and the crate has zero dependencies; the only Cargo feature is
+# the empty, test-only `test-support`, so the gates are the same on every
+# supported platform: formatting, clippy, tests, rustdoc, packaging, and a
+# hard zero-dependency check of the normal dependency graph. Test and clippy
+# steps enable `test-support`, because that is what compiles the test code.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  msrv:
+    name: Rust 1.100 MSRV
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust 1.100.0
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.0"
+      - name: cargo fmt --check
+        run: cargo fmt --all -- --check
+      - name: cargo check --workspace
+        run: cargo check --workspace
+      - name: cargo test --workspace (test-support)
+        run: cargo test --workspace --features test-support
+
+  ci:
+    name: ci (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: cargo fmt --check
+        run: cargo fmt --all -- --check
+      - name: cargo clippy -D warnings (default)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: cargo clippy -D warnings (test-support)
+        run: cargo clippy --workspace --all-targets --features test-support -- -D warnings
+      - name: cargo test --workspace (test-support)
+        run: cargo test --workspace --features test-support
+      - name: cargo doc -D warnings
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --workspace --no-deps
+      - name: zero normal dependencies
+        shell: bash
+        # `cargo tree` renders each package as its full package spec, and for
+        # a workspace member that spec embeds the filesystem path (which
+        # differs per checkout and OS), so an exact string match can never
+        # hold. Instead: the flat normal-dependency list must contain exactly
+        # one line and that line must be the async-lattice member itself. The
+        # empty `test-support` feature adds no dependency, so the graph is the
+        # same with and without it; both are checked.
+        run: |
+          for features in "" "--features test-support"; do
+            deps=$(cargo tree -e normal --workspace $features --prefix none | sort -u)
+            count=$(printf '%s\n' "$deps" | wc -l)
+            bad=$(printf '%s\n' "$deps" | grep -v '^async-lattice v0\.1\.0' || true)
+            if [ "$count" -ne 1 ] || [ -n "$bad" ]; then
+              echo "Unexpected normal dependency graph ($count entries):"
+              printf '%s\n' "$deps"
+              exit 1
+            fi
+            echo "Zero-dependency contract holds:"
+            printf '%s\n' "$deps"
+          done
+
+  package:
+    name: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: cargo package --list
+        run: cargo package --list -p async-lattice --allow-dirty
+      - name: cargo package
+        run: cargo package -p async-lattice --allow-dirty

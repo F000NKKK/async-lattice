@@ -1,0 +1,181 @@
+<div align="center">
+
+<a id="top"></a>
+
+# ⚡ Async Lattice
+
+### Runtime-Agnostic Async Primitives for the Lattice Ecosystem
+
+[![crates.io](https://img.shields.io/crates/v/async-lattice.svg?cacheSeconds=86400)](https://crates.io/crates/async-lattice)
+[![docs.rs](https://img.shields.io/docsrs/async-lattice?cacheSeconds=86400)](https://docs.rs/async-lattice)
+[![Downloads](https://img.shields.io/crates/d/async-lattice.svg?cacheSeconds=86400)](https://crates.io/crates/async-lattice)
+[![CI](https://github.com/F000NKKK/async-lattice/actions/workflows/ci.yml/badge.svg)](https://github.com/F000NKKK/async-lattice/actions/workflows/ci.yml)
+[![License: MPL 2.0](https://img.shields.io/badge/license-MPL--2.0-blue.svg)](LICENSE)
+[![MSRV](https://img.shields.io/badge/MSRV-1.100-lightgrey.svg)](Cargo.toml)
+
+![Linux](https://img.shields.io/badge/Linux-supported-success)
+![Windows](https://img.shields.io/badge/Windows-supported-success)
+![macOS](https://img.shields.io/badge/macOS-supported-success)
+
+🇺🇸 **English** | 🇷🇺 [Русский](README.ru.md)
+
+[Features](#-key-features) • [Platforms](#-supported-platforms) • [Installation](#-installation) • [Quick Start](#-quick-start) • [API](#-api-surface)
+
+</div>
+
+---
+
+## 📖 Overview
+
+**Async Lattice** is the shared, runtime-agnostic async primitives crate for
+the Lattice networking stack. It ships the application-owned executor
+contract, deadline helpers, and a bounded, fair semaphore — nothing else.
+
+Networking libraries in the Lattice family must not decide which async
+runtime their users get. Embedding a scheduler inside a library forces it on
+every consumer, bloats dependency trees, and makes composition painful. Async
+Lattice inverts that: libraries accept a `BackgroundExecutor` adapter, and
+the application supplies one for whatever runtime it already uses — Tokio,
+`async-io`, `futures::executor`, or a custom one.
+
+The crate itself has **zero dependencies**, **no Cargo features on the
+public API**, and never spawns a thread, task, or reactor. It compiles with
+`std` alone and works on every platform the family supports.
+
+### 🎯 Why Async Lattice?
+
+- **🚫 No runtime chosen for you**: no public item names a scheduler crate;
+  the only source of time is `BackgroundExecutor::sleep`, which the
+  application implements.
+- **🧱 Zero dependencies**: the dependency tree of a crate that depends on
+  Async Lattice is exactly that crate. CI enforces this with a hard
+  zero-dependency gate.
+- **⚖️ Fair by construction**: the semaphore grants permits in FIFO order;
+  a caller arriving while others wait can never overtake the queue.
+- **🛡️ Reviewed concurrency**: waker registration, release/cancel/close
+  handoffs, and multi-release cascades are covered by deterministic
+  interleaving tests — no wall-clock sleeps, no flaky timing.
+- **🧩 Family-integrated**: Lattice crates consume these primitives through
+  stable re-exports, so the whole ecosystem shares one reviewed contract
+  instead of duplicating subtle async plumbing.
+
+> **Status:** `0.1` is the initial development line and is not yet published
+> to crates.io. See [CHANGELOG.md](CHANGELOG.md) for the current state.
+
+## 🌟 Key Features
+
+### Executor Contract
+- ✅ **`BackgroundExecutor`**: the application provides `spawn` and `sleep`;
+  the library never starts a runtime
+- ✅ **`BackgroundTask`**: cancellation handle with `is_finished` and
+  `cancel`; repeat-safe by contract
+- ✅ **`BoxTask`**: ready-made boxed task alias for adapter authors
+
+### Deadlines
+- ✅ **`Sleep`**: single-shot deadline backed by the executor's timer, with
+  explicit `poll_elapsed`/`wait` semantics
+- ✅ **`timeout`**: race any future against a deadline and get
+  `TimeoutResult::Value` or `TimeoutError::Elapsed`
+- ✅ **Deterministic teardown**: the loser of the race is dropped, and its
+  resources are released
+
+### Semaphore
+- ✅ **Bounded, FIFO-fair permits** with `acquire`, `acquire_owned`, and
+  `try_acquire`
+- ✅ **Cancel/drop safe**: dropping an acquisition removes its queue entry;
+  dropping a permit hands it to the next waiter
+- ✅ **`close`** wakes every waiter with a typed error; issued permits stay
+  valid
+
+## 💻 Supported Platforms
+
+| Primitive | Linux | Windows | macOS |
+|---|:---:|:---:|:---:|
+| **Executor contract** (`BackgroundExecutor`, `BackgroundTask`, `BoxTask`) | ✅ | ✅ | ✅ |
+| **Deadlines** (`Sleep`, `timeout`, `TimeoutResult`, `TimeoutError`) | ✅ | ✅ | ✅ |
+| **Semaphore** (`Semaphore`, `Permit`, `OwnedPermit`, ...) | ✅ | ✅ | ✅ |
+
+The crate is pure `std`: no native code, no threads, no I/O. Platform CI
+runs the full test matrix on Linux, Windows, and macOS.
+
+## 📦 Installation
+
+```toml
+[dependencies]
+async-lattice = "0.1"
+```
+
+Until the first release, use the repository directly:
+
+```toml
+[dependencies]
+async-lattice = { git = "https://github.com/F000NKKK/async-lattice" }
+```
+
+## 🎓 Quick Start
+
+```rust
+use std::time::Duration;
+
+use async_lattice::{
+    executor::{BackgroundExecutor, BackgroundTask, BoxTask},
+    runtime::{
+        semaphore::Semaphore,
+        timer::{TimeoutResult, timeout},
+    },
+};
+
+struct BlockingSleep;
+impl BackgroundExecutor for BlockingSleep {
+    fn spawn(&self, _task: BoxTask) -> Box<dyn BackgroundTask> {
+        struct Finished;
+        impl BackgroundTask for Finished {
+            fn is_finished(&self) -> bool {
+                true
+            }
+            fn cancel(&self) {}
+        }
+        Box::new(Finished)
+    }
+    fn sleep(&self, duration: Duration) -> BoxTask {
+        Box::pin(async move { std::thread::sleep(duration) })
+    }
+}
+
+# async fn run() {
+let executor = BlockingSleep;
+let sem = Semaphore::new(4);
+let permit = sem.acquire().await.expect("open");
+assert_eq!(sem.available_permits(), 3);
+drop(permit);
+
+let raced = timeout(&executor, Duration::from_millis(1), async { "done" }).await;
+assert!(matches!(raced, TimeoutResult::Value("done")));
+# }
+```
+
+<a id="api-surface"></a>
+
+## 🧩 API Surface
+
+| Item | Path | Purpose |
+|---|---|---|
+| `BackgroundExecutor` | `async_lattice::executor` | App-provided `spawn` + `sleep` |
+| `BackgroundTask` | `async_lattice::executor` | Cancellation handle (`is_finished`, `cancel`) |
+| `BoxTask` | `async_lattice::executor` | `Pin<Box<dyn Future<Output = ()> + Send>>` |
+| `Sleep` | `async_lattice::runtime::timer` | Single-shot deadline from the executor timer |
+| `timeout`, `TimeoutResult`, `TimeoutError` | `async_lattice::runtime::timer` | Race a future against a deadline |
+| `Semaphore`, `Permit`, `OwnedPermit`, `Acquire`, `AcquireOwned`, `TryAcquireError`, `AcquireError` | `async_lattice::runtime::semaphore` | Bounded, FIFO-fair async permit pool |
+
+## 🧪 Testing
+
+Unit tests and the test-support driver compile only under the
+`test-support` feature, so the default build contains no test code:
+
+```bash
+cargo test --workspace --features test-support
+```
+
+## 📄 License
+
+Licensed under the [Mozilla Public License 2.0](LICENSE).

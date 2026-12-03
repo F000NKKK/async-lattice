@@ -1,0 +1,21 @@
+[package]
+name = "async-lattice"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+categories = ["asynchronous", "concurrency"]
+keywords = ["cross-platform", "rust", "networking", "async", "runtime"]
+description = "Runtime-agnostic async primitives for the Lattice networking stack: executor contracts, deadlines, and a fair semaphore with zero dependencies."
+readme = "README.md"
+include = ["/src", "/README.md", "/Cargo.toml"]
+
+# 0.1.0 contract: zero runtime dependencies. The public API is feature-free;
+# the only Cargo feature is the empty, test-only `test-support`, which gates
+# all test code and adds no dependency. The test harness is self-contained
+# (`src/testsupport.rs`), so there is no dev-dependency either.
+[features]
+test-support = []
+
+[dependencies]

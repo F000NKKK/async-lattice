@@ -1,0 +1,182 @@
+<div align="center">
+
+<a id="top"></a>
+
+# ⚡ Async Lattice
+
+### Runtime-независимые асинхронные примитивы для экосистемы Lattice
+
+[![crates.io](https://img.shields.io/crates/v/async-lattice.svg?cacheSeconds=86400)](https://crates.io/crates/async-lattice)
+[![docs.rs](https://img.shields.io/docsrs/async-lattice?cacheSeconds=86400)](https://docs.rs/async-lattice)
+[![Downloads](https://img.shields.io/crates/d/async-lattice.svg?cacheSeconds=86400)](https://crates.io/crates/async-lattice)
+[![CI](https://github.com/F000NKKK/async-lattice/actions/workflows/ci.yml/badge.svg)](https://github.com/F000NKKK/async-lattice/actions/workflows/ci.yml)
+[![License: MPL 2.0](https://img.shields.io/badge/license-MPL--2.0-blue.svg)](LICENSE)
+[![MSRV](https://img.shields.io/badge/MSRV-1.100-lightgrey.svg)](Cargo.toml)
+
+![Linux](https://img.shields.io/badge/Linux-supported-success)
+![Windows](https://img.shields.io/badge/Windows-supported-success)
+![macOS](https://img.shields.io/badge/macOS-supported-success)
+
+[🇺🇸 English](README.md) | 🇷🇺 **Русский**
+
+[Возможности](#-ключевые-возможности) • [Платформы](#-поддерживаемые-платформы) • [Установка](#-установка) • [Быстрый старт](#-быстрый-старт) • [API](#-поверхность-api)
+
+</div>
+
+---
+
+## 📖 Обзор
+
+**Async Lattice** — общий crate асинхронных примитивов, не зависящих от
+runtime, для сетевого стека Lattice. Он содержит контракт executor'а,
+принадлежащий приложению, помощники дедлайнов и ограниченный справедливый
+семафор — и ничего больше.
+
+Сетевые библиотеки семейства Lattice не должны решать за пользователя, какой
+async-runtime тот получит. Встроенный в библиотеку планировщик навязывается
+каждому потребителю, раздувает дерево зависимостей и мешает композиции. Async
+Lattice переворачивает это: библиотеки принимают адаптер `BackgroundExecutor`,
+а приложение предоставляет его для любого runtime, который уже использует —
+Tokio, `async-io`, `futures::executor` или собственный.
+
+Сам crate имеет **ноль зависимостей**, **не содержит Cargo-фич на публичном
+API** и никогда не запускает потоки, задачи или реакторы. Он собирается
+только со `std` и работает на всех платформах, поддерживаемых семейством.
+
+### 🎯 Почему Async Lattice?
+
+- **🚫 Runtime выбираете вы**: ни один публичный элемент не упоминает
+  планировщик; единственный источник времени — `BackgroundExecutor::sleep`,
+  который реализует приложение.
+- **🧱 Ноль зависимостей**: дерево зависимостей крейта, использующего Async
+  Lattice, — это ровно сам этот крейт. CI контролирует это жёстким гейтом
+  «ноль зависимостей».
+- **⚖️ Справедливость по построению**: семафор выдаёт разрешения в порядке
+  FIFO; новичок при ожидающей очереди никогда не обгонит её.
+- **🛡️ Проверенная конкурентность**: регистрация waker'ов, передачи при
+  release/cancel/close и каскады после нескольких освобождений покрыты
+  детерминированными тестами чередований — без пауз по настенным часам.
+- **🧩 Интеграция с семейством**: крейты Lattice используют эти примитивы
+  через стабильные re-export'ы, поэтому вся экосистема разделяет один
+  выверенный контракт вместо копирования тонкой асинхронной обвязки.
+
+> **Статус:** `0.1` — начальная линия разработки, крейт ещё не опубликован
+> на crates.io. Текущее состояние — в [CHANGELOG.md](CHANGELOG.md).
+
+## 🌟 Ключевые возможности
+
+### Контракт executor'а
+- ✅ **`BackgroundExecutor`**: приложение предоставляет `spawn` и `sleep`;
+  библиотека никогда не запускает runtime
+- ✅ **`BackgroundTask`**: handle отмены с `is_finished` и `cancel`;
+  повторный вызов безопасен по контракту
+- ✅ **`BoxTask`**: готовый алиас boxed-задачи для авторов адаптеров
+
+### Дедлайны
+- ✅ **`Sleep`**: одноразовый дедлайн на таймере executor'а с явной
+  семантикой `poll_elapsed`/`wait`
+- ✅ **`timeout`**: гонка любого future с дедлайном — `TimeoutResult::Value`
+  или `TimeoutError::Elapsed`
+- ✅ **Детерминированная уборка**: проигравший в гонке уничтожается, его
+  ресурсы освобождаются
+
+### Семафор
+- ✅ **Ограниченные FIFO-справедливые разрешения** с `acquire`,
+  `acquire_owned` и `try_acquire`
+- ✅ **Безопасность отмены/drop**: уничтожение ожидающего убирает его из
+  очереди; drop разрешения передаёт его следующему
+- ✅ **`close`** будит всех ожидающих с типизированной ошибкой; выданные
+  разрешения остаются действительными
+
+## 💻 Поддерживаемые платформы
+
+| Примитив | Linux | Windows | macOS |
+|---|:---:|:---:|:---:|
+| **Контракт executor'а** (`BackgroundExecutor`, `BackgroundTask`, `BoxTask`) | ✅ | ✅ | ✅ |
+| **Дедлайны** (`Sleep`, `timeout`, `TimeoutResult`, `TimeoutError`) | ✅ | ✅ | ✅ |
+| **Семафор** (`Semaphore`, `Permit`, `OwnedPermit`, ...) | ✅ | ✅ | ✅ |
+
+Крейт — чистый `std`: без нативного кода, потоков и I/O. CI гоняет полную
+матрицу тестов на Linux, Windows и macOS.
+
+## 📦 Установка
+
+```toml
+[dependencies]
+async-lattice = "0.1"
+```
+
+До первого релиза используйте репозиторий напрямую:
+
+```toml
+[dependencies]
+async-lattice = { git = "https://github.com/F000NKKK/async-lattice" }
+```
+
+## 🎓 Быстрый старт
+
+```rust
+use std::time::Duration;
+
+use async_lattice::{
+    executor::{BackgroundExecutor, BackgroundTask, BoxTask},
+    runtime::{
+        semaphore::Semaphore,
+        timer::{TimeoutResult, timeout},
+    },
+};
+
+struct BlockingSleep;
+impl BackgroundExecutor for BlockingSleep {
+    fn spawn(&self, _task: BoxTask) -> Box<dyn BackgroundTask> {
+        struct Finished;
+        impl BackgroundTask for Finished {
+            fn is_finished(&self) -> bool {
+                true
+            }
+            fn cancel(&self) {}
+        }
+        Box::new(Finished)
+    }
+    fn sleep(&self, duration: Duration) -> BoxTask {
+        Box::pin(async move { std::thread::sleep(duration) })
+    }
+}
+
+# async fn run() {
+let executor = BlockingSleep;
+let sem = Semaphore::new(4);
+let permit = sem.acquire().await.expect("open");
+assert_eq!(sem.available_permits(), 3);
+drop(permit);
+
+let raced = timeout(&executor, Duration::from_millis(1), async { "done" }).await;
+assert!(matches!(raced, TimeoutResult::Value("done")));
+# }
+```
+
+<a id="поверхность-api"></a>
+
+## 🧩 Поверхность API
+
+| Элемент | Путь | Назначение |
+|---|---|---|
+| `BackgroundExecutor` | `async_lattice::executor` | Предоставляемый приложением `spawn` + `sleep` |
+| `BackgroundTask` | `async_lattice::executor` | Handle отмены (`is_finished`, `cancel`) |
+| `BoxTask` | `async_lattice::executor` | `Pin<Box<dyn Future<Output = ()> + Send>>` |
+| `Sleep` | `async_lattice::runtime::timer` | Одноразовый дедлайн на таймере executor'а |
+| `timeout`, `TimeoutResult`, `TimeoutError` | `async_lattice::runtime::timer` | Гонка future с дедлайном |
+| `Semaphore`, `Permit`, `OwnedPermit`, `Acquire`, `AcquireOwned`, `TryAcquireError`, `AcquireError` | `async_lattice::runtime::semaphore` | Ограниченный FIFO-справедливый пул разрешений |
+
+## 🧪 Тестирование
+
+Юнит-тесты и тестовая обвязка компилируются только под feature
+`test-support`, поэтому сборка по умолчанию не содержит тестового кода:
+
+```bash
+cargo test --workspace --features test-support
+```
+
+## 📄 Лицензия
+
+Распространяется по [Mozilla Public License 2.0](LICENSE).
