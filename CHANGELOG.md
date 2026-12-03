@@ -6,11 +6,13 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-03
+
 ### Added
 
-- Initial `async-lattice` 0.1.0 development line: runtime-agnostic async
-  primitives shared by the Lattice crates, with zero dependencies and edition
-  2024 / MSRV 1.100. The public API is feature-free.
+- Initial release: runtime-agnostic async primitives shared by the Lattice
+  crates, with zero dependencies, no Cargo features on the public API, and
+  edition 2024 / MSRV 1.100.
 - `executor` module: `BackgroundExecutor`, `BackgroundTask`, and `BoxTask`
   contracts for application-owned scheduling and timers.
 - `runtime::timer` module: `Sleep`, `timeout`, `TimeoutResult`, and
@@ -18,11 +20,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `runtime::semaphore` module: bounded, FIFO-fair `Semaphore` with `Permit`,
   `OwnedPermit`, `Acquire`, `AcquireOwned`, `TryAcquireError`, and
   `AcquireError`.
+- The `test-support` feature: unit tests and the test driver compile only
+  under it; the default build contains no test code.
 - Deterministic, Tokio-free unit tests driven by a self-contained `block_on`
   driver and a controllable fake timer executor.
-- Empty, test-only `test-support` Cargo feature that gates all test code (the
-  `testsupport` driver and every unit-test module), so the default build and
-  normal dependency graph contain no test code. It adds no dependency.
-- Family-style English and Russian READMEs.
 
-[Unreleased]: https://github.com/F000NKKK/async-lattice/commits/main
+[Unreleased]: https://github.com/F000NKKK/async-lattice/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/F000NKKK/async-lattice/commits/v0.1.0
