@@ -365,7 +365,10 @@ fn poll_acquire(
 
         if let Some(existing) = *id
             && let Some(entry) = state.queue.iter_mut().find(|w| w.id == existing)
-            && entry.waker.as_ref().is_some_and(|w| w.will_wake(cx.waker()))
+            && entry
+                .waker
+                .as_ref()
+                .is_some_and(|w| w.will_wake(cx.waker()))
         {
             drop(state);
             discard(candidate);
