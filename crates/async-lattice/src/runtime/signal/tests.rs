@@ -30,12 +30,12 @@ fn later_generation_is_independent_of_previous_notification() {
 }
 
 #[test]
-fn notification_without_listeners_does_not_replace_generation() {
+fn notification_without_listeners_does_not_replace_state() {
     let signal = ChangeSignal::new();
-    let before = Arc::as_ptr(&signal.generation.lock().unwrap());
+    let before = Arc::as_ptr(&signal.state);
     signal.notify();
-    let after = Arc::as_ptr(&signal.generation.lock().unwrap());
-    assert_eq!(before, after);
+    assert_eq!(before, Arc::as_ptr(&signal.state));
+    assert_eq!(signal.state.lock().unwrap().waiters.buffer_storage().1, 0);
     assert!(!signal.listen().is_notified());
 }
 
@@ -116,4 +116,91 @@ fn cancelling_a_wait_allows_the_same_listener_to_wait_again() {
     drop(wait);
     signal.notify();
     crate::testsupport::block_on(listener.wait());
+}
+
+#[test]
+fn repeated_generations_reuse_the_same_registration_buffers() {
+    let signal = ChangeSignal::new();
+    let mut cx = Context::from_waker(Waker::noop());
+    let mut warmed = None;
+    for round in 0..1024 {
+        let listener = signal.listen();
+        let mut wait = std::pin::pin!(listener.wait());
+        assert!(wait.as_mut().poll(&mut cx).is_pending());
+        signal.notify();
+        assert!(wait.as_mut().poll(&mut cx).is_ready());
+        let state = signal.state.lock().unwrap();
+        assert_eq!(state.waiters.live_count(), 0);
+        let (a, ac, b, bc) = state.waiters.buffer_storage();
+        let mut storage = [(a, ac), (b, bc)];
+        storage.sort_unstable();
+        if round == 1 {
+            warmed = Some(storage);
+        } else if let Some(expected) = warmed {
+            assert_eq!(storage, expected);
+        }
+    }
+}
+
+#[test]
+fn listener_survives_signal_drop_without_an_implicit_notification() {
+    let listener = ChangeSignal::new().listen();
+    let mut cx = Context::from_waker(Waker::noop());
+    let mut wait = Box::pin(listener.wait());
+    assert!(wait.as_mut().poll(&mut cx).is_pending());
+    drop(wait);
+    assert!(!listener.is_notified());
+    assert_eq!(listener.state.lock().unwrap().waiters.live_count(), 0);
+}
+
+#[test]
+fn overlapping_notification_does_not_mark_later_listener_ready() {
+    use std::sync::Barrier;
+
+    struct BlockingWake {
+        entered: Arc<Barrier>,
+        release: Arc<Barrier>,
+    }
+    impl Wake for BlockingWake {
+        fn wake(self: Arc<Self>) {
+            self.entered.wait();
+            self.release.wait();
+        }
+    }
+
+    let signal = ChangeSignal::new();
+    let entered = Arc::new(Barrier::new(2));
+    let release = Arc::new(Barrier::new(2));
+    let first = signal.listen();
+    let waker = Waker::from(Arc::new(BlockingWake {
+        entered: Arc::clone(&entered),
+        release: Arc::clone(&release),
+    }));
+    let mut first_wait = std::pin::pin!(first.wait());
+    assert!(
+        first_wait
+            .as_mut()
+            .poll(&mut Context::from_waker(&waker))
+            .is_pending()
+    );
+
+    std::thread::scope(|scope| {
+        let worker = scope.spawn(|| signal.notify());
+        entered.wait();
+        let second = signal.listen();
+        let mut second_wait = std::pin::pin!(second.wait());
+        let mut cx = Context::from_waker(Waker::noop());
+        let pending = second_wait.as_mut().poll(&mut cx).is_pending();
+        signal.notify();
+        let second_ready = second_wait.as_mut().poll(&mut cx).is_ready();
+        let third = signal.listen();
+        let mut third_wait = std::pin::pin!(third.wait());
+        let third_pending = third_wait.as_mut().poll(&mut cx).is_pending();
+        release.wait();
+        worker.join().unwrap();
+        assert!(pending && second_ready && third_pending);
+        assert!(third_wait.as_mut().poll(&mut cx).is_pending());
+        signal.notify();
+        assert!(third_wait.as_mut().poll(&mut cx).is_ready());
+    });
 }
