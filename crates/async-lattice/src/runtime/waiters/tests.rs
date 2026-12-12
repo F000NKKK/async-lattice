@@ -161,3 +161,23 @@ fn cursor_resets_for_overlapping_and_aborted_drains() {
     assert_eq!(registry.next_free, 1);
     assert_eq!(registry.live_count(), 1);
 }
+
+#[test]
+fn borrowed_match_rejects_cancelled_and_previous_generation_keys() {
+    let mut registry = WaiterRegistry::new();
+    let mut key = None;
+    let waker = Waker::noop();
+    assert!(!registry.matches(key, waker));
+    registry.register(&mut key, waker.clone());
+    assert!(registry.matches(key, waker));
+
+    let mut drained = registry.start_drain().unwrap();
+    assert!(!registry.matches(key, waker));
+    wake_drained(&mut drained);
+    assert!(!registry.finish_drain(&mut drained));
+
+    registry.register(&mut key, waker.clone());
+    assert!(registry.matches(key, waker));
+    registry.remove(&mut key);
+    assert!(!registry.matches(key, waker));
+}
