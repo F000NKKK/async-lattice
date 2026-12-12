@@ -45,21 +45,17 @@ impl<T> Completion<T> {
         self.value.set(value)?;
         // Once the value is visible, no new waiter can register. A waiter
         // that passed its initial check must recheck under this same lock.
-        let drained = self
-            .waiters
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .start_drain();
-        if let Some(mut drained) = drained {
+        let mut waiters = {
+            let mut registered = self.waiters.lock().unwrap_or_else(PoisonError::into_inner);
+            std::mem::take(&mut *registered)
+        };
+        if let Some(mut drained) = waiters.start_drain() {
             wake_drained(&mut drained);
-            let mut waiters = self.waiters.lock().unwrap_or_else(PoisonError::into_inner);
             let again = waiters.finish_drain(&mut drained);
             debug_assert!(!again);
         }
-        // Unlike a repeating signal, a completed value never needs another
-        // registration buffer. Release the allocation even if the result
-        // itself remains alive for a long time.
-        *self.waiters.lock().unwrap_or_else(PoisonError::into_inner) = WaiterRegistry::new();
+        // The detached registry and its buffers are freed here: a completed
+        // value cannot register new waiters.
         Ok(())
     }
 
