@@ -15,6 +15,8 @@
 pub mod channel;
 /// One-shot broadcast completion.
 pub mod completion;
+/// Bounded FIFO for blocking producers and asynchronous consumers.
+pub mod fifo;
 pub mod semaphore;
 /// Repeatable predicate-based change notifications.
 pub mod signal;

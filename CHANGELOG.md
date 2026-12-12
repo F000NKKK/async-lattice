@@ -11,6 +11,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Bounded FIFO for blocking producers and asynchronous consumers, with
+  explicit receiver close, backpressure and ownership-preserving send errors.
+
 - One-shot broadcast `Completion<T>` and strict absolute deadline helper
   `timeout_at_with_timer` for shared completion and timeout handling.
 
