@@ -234,6 +234,36 @@ fn main() {
         }
     });
 
+    // Cold construction measures the shared state allocation separately
+    // from the queue's steady-state storage and payload traffic.
+    measure("event_channel_create_drop", OPERATIONS, || {
+        for _ in 0..OPERATIONS {
+            let channel = bounded_resync::<usize, ()>(64, || ());
+            black_box(&channel);
+            drop(channel);
+        }
+    });
+
+    measure("event_channel_create_fill_drain", OPERATIONS, || {
+        for _ in 0..OPERATIONS / 64 {
+            let (sender, mut receiver) = bounded_resync(64, || ());
+            for value in 0..64 {
+                assert!(sender.send(black_box(value), || 99));
+            }
+            drop(sender);
+            for value in 0..64 {
+                assert_eq!(
+                    Pin::new(&mut receiver).poll_recv(&mut cx),
+                    Poll::Ready(Some(Ok(value)))
+                );
+            }
+            assert_eq!(
+                Pin::new(&mut receiver).poll_recv(&mut cx),
+                Poll::Ready(None)
+            );
+        }
+    });
+
     let (sender, mut receiver) = bounded_resync(64, || ());
     measure("event_channel_64", OPERATIONS, || {
         for _ in 0..OPERATIONS / 64 {
