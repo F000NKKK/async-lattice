@@ -8,7 +8,8 @@ use std::{
 
 /// Stores at most one consumer waker. The caller must recheck its readiness
 /// condition after registering to avoid a lost wake. Foreign waker clone,
-/// drop and wake operations occur outside the slot mutex.
+/// drop and wake operations occur outside the slot mutex. Owners must clear
+/// obsolete registrations on terminal transitions to break potential cycles.
 pub struct WakerSlot(Mutex<Option<Waker>>);
 
 impl Default for WakerSlot {
@@ -60,6 +61,15 @@ impl WakerSlot {
     /// Removes and returns the registered waker, if any.
     pub fn take(&self) -> Option<Waker> {
         self.lock().take()
+    }
+
+    /// Discards the registration without waking it.
+    /// Call on cancellation or when readiness makes a pending registration
+    /// obsolete, especially if the task can own a reference to its source.
+    pub fn clear(&self) {
+        if let Some(waker) = self.take() {
+            drop_guarded(waker);
+        }
     }
 
     /// Takes and wakes the consumer, isolating a panic from foreign wake code.
