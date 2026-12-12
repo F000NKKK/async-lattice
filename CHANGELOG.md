@@ -8,6 +8,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- One-shot broadcast `Completion<T>` and strict absolute deadline helper
+  `timeout_at_with_timer` for shared completion and timeout handling.
+
 - `TaskSet` and `timeout_with_timer` for shared cancellation and deadlines.
 - `runtime::channel` bounded resync channels and `runtime::waker::WakerSlot`
   for executor-neutral event and packet bridges.

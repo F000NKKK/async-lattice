@@ -24,7 +24,7 @@
 //!     future::{Future, pending},
 //!     pin::Pin,
 //!     task::{Context, Poll},
-//!     time::Duration,
+//!     time::{Duration, Instant},
 //! };
 //!
 //! use async_lattice::{
@@ -229,6 +229,36 @@ pub async fn timeout_with_timer<T>(
     std::future::poll_fn(|cx| {
         if let Poll::Ready(value) = future.as_mut().poll(cx) {
             return Poll::Ready(TimeoutResult::Value(value));
+        }
+        if sleep.poll_elapsed(cx).is_ready() {
+            return Poll::Ready(TimeoutResult::Elapsed);
+        }
+        Poll::Pending
+    })
+    .await
+}
+
+/// Races an operation against a strict absolute deadline and a caller timer.
+/// The timer must wake at the deadline. Unlike [`timeout`], a ready operation
+/// loses if the deadline has already elapsed, including after a long poll.
+/// Both futures are dropped when the race finishes or is cancelled.
+pub async fn timeout_at_with_timer<T>(
+    deadline: Instant,
+    timer: BoxTask,
+    future: impl Future<Output = T>,
+) -> TimeoutResult<T> {
+    let mut future = std::pin::pin!(future);
+    let mut sleep = Sleep { timer, done: false };
+    std::future::poll_fn(|cx| {
+        if Instant::now() >= deadline {
+            return Poll::Ready(TimeoutResult::Elapsed);
+        }
+        if let Poll::Ready(value) = future.as_mut().poll(cx) {
+            return Poll::Ready(if Instant::now() < deadline {
+                TimeoutResult::Value(value)
+            } else {
+                TimeoutResult::Elapsed
+            });
         }
         if sleep.poll_elapsed(cx).is_ready() {
             return Poll::Ready(TimeoutResult::Elapsed);

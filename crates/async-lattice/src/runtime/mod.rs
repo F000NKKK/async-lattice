@@ -13,6 +13,8 @@
 
 /// Bounded, executor-neutral event channels with resynchronization.
 pub mod channel;
+/// One-shot broadcast completion.
+pub mod completion;
 pub mod semaphore;
 pub mod timer;
 /// Single-consumer wake registration.

@@ -15,6 +15,7 @@
 //! - [`executor`]: background task and timer interfaces.
 //! - [`runtime::semaphore`]: a bounded, fair (FIFO) async semaphore.
 //! - [`runtime::timer`]: deadline helpers built on the executor's timer.
+//! - [`runtime::completion`]: one-shot broadcast completion.
 //! - [`runtime::channel`]: bounded event channels with overflow resynchronization.
 //! - [`runtime::waker`]: single-consumer wake registration.
 //!

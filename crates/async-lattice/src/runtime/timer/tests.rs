@@ -325,3 +325,23 @@ fn fired_timer_wakes_registered_task() {
     assert_eq!(count.0.load(Ordering::SeqCst), 1, "timer woke its task");
     assert!(Future::poll(sleep.as_mut(), &mut cx).is_ready());
 }
+
+#[test]
+fn strict_expired_deadline_does_not_poll_operation() {
+    let result = block_on(timeout_at_with_timer(
+        Instant::now(),
+        Box::pin(std::future::pending()),
+        std::future::poll_fn(|_| -> Poll<()> { panic!("expired operation polled") }),
+    ));
+    assert_eq!(result, TimeoutResult::Elapsed);
+}
+
+#[test]
+fn strict_timer_cancels_pending_operation() {
+    let result = block_on(timeout_at_with_timer(
+        Instant::now() + Duration::from_secs(60),
+        Box::pin(std::future::ready(())),
+        std::future::pending::<()>(),
+    ));
+    assert_eq!(result, TimeoutResult::Elapsed);
+}
