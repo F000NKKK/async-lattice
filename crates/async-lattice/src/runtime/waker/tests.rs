@@ -46,3 +46,29 @@ fn panicking_wake_does_not_poison_slot() {
     slot.wake();
     assert_eq!(counter.0.load(Ordering::SeqCst), 1);
 }
+
+#[test]
+fn panic_payload_destructor_cannot_interrupt_wake_cleanup() {
+    struct Payload;
+    impl Drop for Payload {
+        fn drop(&mut self) {
+            panic!("payload destructor");
+        }
+    }
+    struct Panic;
+    impl Wake for Panic {
+        fn wake(self: Arc<Self>) {
+            std::panic::panic_any(Payload);
+        }
+    }
+
+    let slot = WakerSlot::new();
+    slot.register(&Waker::from(Arc::new(Panic)));
+    slot.wake();
+    assert!(slot.take().is_none());
+
+    let counter = Arc::new(Counter::default());
+    slot.register(&Waker::from(counter.clone()));
+    slot.wake();
+    assert_eq!(counter.0.load(Ordering::SeqCst), 1);
+}
