@@ -90,3 +90,28 @@ fn unchanged_registration_and_owned_transfer_avoid_clone_callbacks() {
     assert_eq!(CLONES.load(Ordering::SeqCst), 1);
     slot.wake();
 }
+
+#[test]
+fn caught_panic_payload_releases_owned_resources() {
+    struct Panic(Arc<AtomicUsize>);
+    struct Payload(Arc<AtomicUsize>);
+    impl Drop for Payload {
+        fn drop(&mut self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    impl Wake for Panic {
+        fn wake(self: Arc<Self>) {
+            std::panic::panic_any(Payload(Arc::clone(&self.0)));
+        }
+    }
+
+    let drops = Arc::new(AtomicUsize::new(0));
+    let slot = WakerSlot::new();
+    for _ in 0..32 {
+        slot.register_owned(Waker::from(Arc::new(Panic(Arc::clone(&drops)))));
+        slot.wake();
+    }
+    assert_eq!(drops.load(Ordering::SeqCst), 32);
+    assert_eq!(Arc::strong_count(&drops), 1);
+}
