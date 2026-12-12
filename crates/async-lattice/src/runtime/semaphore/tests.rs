@@ -2,8 +2,8 @@
 //!
 //! Every test runs under the self-contained `crate::testsupport::block_on` driver,
 //! and waiting is driven by manual polling with a no-op waker recorded per
-//! waiter. No test sleeps or waits on wall-clock time, so the suite is
-//! deterministic on every platform.
+//! waiter. Most cases are deterministic; the concurrent stress case uses
+//! the test driver's bounded progress wait rather than sleep-based ordering.
 
 use super::*;
 use crate::testsupport::{block_on, noop_waker};
@@ -857,4 +857,36 @@ fn cancellation_and_replacement_drop_wakers_outside_state_lock() {
     drop(wait);
     assert_eq!(drops.load(Ordering::SeqCst), 2);
     assert_eq!(sem.waiting(), 0);
+}
+
+#[test]
+fn concurrent_acquisition_preserves_capacity_and_returns_all_permits() {
+    const CAPACITY: usize = 2;
+    const WORKERS: usize = 8;
+    const ITERATIONS: usize = 128;
+
+    let sem = Semaphore::new(CAPACITY);
+    let active = AtomicUsize::new(0);
+    let completed = AtomicUsize::new(0);
+    let start = std::sync::Barrier::new(WORKERS);
+    std::thread::scope(|scope| {
+        for _ in 0..WORKERS {
+            scope.spawn(|| {
+                start.wait();
+                for _ in 0..ITERATIONS {
+                    let permit = block_on(sem.acquire_owned()).unwrap();
+                    let previous = active.fetch_add(1, Ordering::SeqCst);
+                    assert!(previous < CAPACITY, "capacity exceeded");
+                    std::thread::yield_now();
+                    active.fetch_sub(1, Ordering::SeqCst);
+                    drop(permit);
+                    completed.fetch_add(1, Ordering::SeqCst);
+                }
+            });
+        }
+    });
+    assert_eq!(completed.load(Ordering::SeqCst), WORKERS * ITERATIONS);
+    assert_eq!(active.load(Ordering::SeqCst), 0);
+    assert_eq!(sem.waiting(), 0);
+    assert_eq!(sem.available_permits(), CAPACITY);
 }
