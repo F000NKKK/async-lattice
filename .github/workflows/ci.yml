@@ -59,6 +59,9 @@ jobs:
         run: cargo clippy --workspace --all-targets --features test-support -- -D warnings
       - name: cargo test --workspace (test-support)
         run: cargo test --workspace --features test-support
+      - name: Runtime benchmark and allocation diagnostics
+        if: runner.os == 'Linux'
+        run: cargo run --release -p async-lattice --example runtime_bench
       - name: cargo doc -D warnings
         env:
           RUSTDOCFLAGS: -D warnings
