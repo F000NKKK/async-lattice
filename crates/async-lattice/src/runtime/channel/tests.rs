@@ -291,5 +291,8 @@ fn latest_terminal_error_is_delivered_once_after_close() {
         Pin::new(&mut receiver).poll_recv(&mut cx),
         Poll::Ready(Some(Err(2)))
     );
-    assert_eq!(Pin::new(&mut receiver).poll_recv(&mut cx), Poll::Ready(None));
+    assert_eq!(
+        Pin::new(&mut receiver).poll_recv(&mut cx),
+        Poll::Ready(None)
+    );
 }
