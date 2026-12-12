@@ -783,3 +783,78 @@ fn three_releases_before_head_repoll_cascade_drains_all() {
     drop(granted);
     assert_eq!(sem.available_permits(), 3);
 }
+
+#[test]
+fn closing_wakes_other_waiters_even_if_one_waker_panics() {
+    struct PanicWake;
+    impl Wake for PanicWake {
+        fn wake(self: Arc<Self>) {
+            panic!("foreign wake");
+        }
+    }
+
+    let sem = Semaphore::new(0);
+    let mut first = sem.acquire();
+    let mut second = sem.acquire_owned();
+    let bad = Waker::from(Arc::new(PanicWake));
+    let (good, count) = counting_waker();
+    assert!(
+        Pin::new(&mut first)
+            .poll(&mut Context::from_waker(&bad))
+            .is_pending()
+    );
+    assert!(
+        Pin::new(&mut second)
+            .poll(&mut Context::from_waker(&good))
+            .is_pending()
+    );
+
+    sem.close();
+    assert_eq!(count.0.load(Ordering::SeqCst), 1);
+    assert!(matches!(
+        Pin::new(&mut first).poll(&mut Context::from_waker(&bad)),
+        Poll::Ready(Err(AcquireError::Closed))
+    ));
+    assert!(matches!(
+        Pin::new(&mut second).poll(&mut Context::from_waker(&good)),
+        Poll::Ready(Err(AcquireError::Closed))
+    ));
+    assert_eq!(sem.waiting(), 0);
+}
+
+#[test]
+fn cancellation_and_replacement_drop_wakers_outside_state_lock() {
+    struct CheckDrop(Arc<Semaphore>, Arc<AtomicUsize>);
+    impl Wake for CheckDrop {
+        fn wake(self: Arc<Self>) {}
+    }
+    impl Drop for CheckDrop {
+        fn drop(&mut self) {
+            if self.0.state.try_lock().is_ok() {
+                self.1.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+    }
+
+    let sem = Semaphore::new(0);
+    let mut wait = sem.acquire();
+    let drops = Arc::new(AtomicUsize::new(0));
+    let first = Waker::from(Arc::new(CheckDrop(Arc::clone(&sem), Arc::clone(&drops))));
+    assert!(
+        Pin::new(&mut wait)
+            .poll(&mut Context::from_waker(&first))
+            .is_pending()
+    );
+    drop(first);
+    let second = Waker::from(Arc::new(CheckDrop(Arc::clone(&sem), Arc::clone(&drops))));
+    assert!(
+        Pin::new(&mut wait)
+            .poll(&mut Context::from_waker(&second))
+            .is_pending()
+    );
+    drop(second);
+    assert_eq!(drops.load(Ordering::SeqCst), 1);
+    drop(wait);
+    assert_eq!(drops.load(Ordering::SeqCst), 2);
+    assert_eq!(sem.waiting(), 0);
+}
