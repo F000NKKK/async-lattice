@@ -316,3 +316,69 @@ fn foreign_waker_panic_does_not_break_send_or_close() {
     drop(sender);
     assert_eq!(poll(&mut receiver), Poll::Ready(None));
 }
+
+#[test]
+fn receiver_drop_releases_queue_marker_and_error_while_sender_is_alive() {
+    struct Probe {
+        state: std::sync::Weak<Mutex<Channel<Probe>>>,
+        terminal: std::sync::Weak<Mutex<Option<Probe>>>,
+        unlocked: Arc<AtomicUsize>,
+    }
+    impl Drop for Probe {
+        fn drop(&mut self) {
+            if let (Some(state), Some(terminal)) = (self.state.upgrade(), self.terminal.upgrade())
+                && state.try_lock().is_ok()
+                && terminal.try_lock().is_ok()
+            {
+                self.unlocked.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+    }
+
+    let (sender, receiver) = bounded_resync::<Probe, Probe>(1, || panic!("unused"));
+    let unlocked = Arc::new(AtomicUsize::new(0));
+    let probe = || Probe {
+        state: Arc::downgrade(&sender.state),
+        terminal: Arc::downgrade(&sender.terminal_error),
+        unlocked: Arc::clone(&unlocked),
+    };
+    assert!(sender.send(probe(), || panic!("queue has room")));
+    assert!(sender.send(probe(), probe));
+    assert!(sender.send_error(probe()));
+    // The overflow event itself was discarded; three retained values remain.
+    assert_eq!(unlocked.load(Ordering::SeqCst), 1);
+    drop(receiver);
+    assert_eq!(unlocked.load(Ordering::SeqCst), 4);
+    assert!(sender.state.lock().unwrap().queue.is_empty());
+    assert!(sender.state.lock().unwrap().pending_resync.is_none());
+    assert!(sender.terminal_error.lock().unwrap().is_none());
+    assert!(!sender.send(probe(), || panic!("receiver is gone")));
+    assert_eq!(unlocked.load(Ordering::SeqCst), 5);
+}
+
+#[test]
+fn receiver_drop_during_panicking_resync_does_not_retain_error() {
+    let (sender, receiver) = bounded_resync(0, || TestError::InvalidState);
+    let sender = Arc::new(sender);
+    let (started, started_rx) = std::sync::mpsc::channel();
+    let (release, release_rx) = std::sync::mpsc::channel();
+    let worker_sender = Arc::clone(&sender);
+    let worker = std::thread::spawn(move || {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            worker_sender.send(1, || {
+                started.send(()).unwrap();
+                release_rx.recv().unwrap();
+                panic!("resync failed");
+            });
+        }))
+        .is_err()
+    });
+    started_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap();
+    drop(receiver);
+    release.send(()).unwrap();
+    assert!(worker.join().unwrap());
+    assert!(sender.terminal_error.lock().unwrap().is_none());
+    assert!(!sender.send(2, || 99));
+}
