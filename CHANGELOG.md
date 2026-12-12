@@ -6,6 +6,14 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- ChangeSignal shares one generation counter and recycling waiter registry
+  across notifications, preserving owned listeners without allocating
+  another completion per change. Overlapping drains can wake later
+  listeners spuriously; their generation check preserves readiness.
+- FIFO stores consumer registration in the queue mutex, avoids condition
+  variable notifications when no producer is blocked, and releases queue
+  storage after terminal drain. Waker callbacks remain outside the lock.
+
 - Event channels now keep queue, terminal error and wake registration under
   one shared owner and mutex. Closing releases drained queue storage; resync
   completion racing receiver shutdown discards its marker outside the lock.
