@@ -190,16 +190,21 @@ fn repeated_poll_of_same_waiter_does_not_clone_waker() {
 fn cancellation_and_publication_break_retained_waker_ownership() {
     struct TaskOwner {
         _completion: Arc<Completion<()>>,
+        wakes: Arc<AtomicUsize>,
     }
     impl Wake for TaskOwner {
-        fn wake(self: Arc<Self>) {}
+        fn wake(self: Arc<Self>) {
+            self.wakes.fetch_add(1, Ordering::SeqCst);
+        }
     }
 
     for publish in [false, true] {
         let completion = Arc::new(Completion::new());
         let weak_completion = Arc::downgrade(&completion);
+        let wakes = Arc::new(AtomicUsize::new(0));
         let owner = Arc::new(TaskOwner {
             _completion: Arc::clone(&completion),
+            wakes: Arc::clone(&wakes),
         });
         let weak_owner = Arc::downgrade(&owner);
         // Transfer the owner into the waker instead of cloning it.
@@ -219,6 +224,7 @@ fn cancellation_and_publication_break_retained_waker_ownership() {
         }
         drop(wait);
         assert!(weak_owner.upgrade().is_none());
+        assert_eq!(wakes.load(Ordering::SeqCst), usize::from(publish));
         drop(completion);
         assert!(weak_completion.upgrade().is_none());
     }
