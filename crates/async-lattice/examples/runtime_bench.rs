@@ -27,38 +27,48 @@ static COUNTING: AtomicBool = AtomicBool::new(false);
 static ALLOCS: AtomicUsize = AtomicUsize::new(0);
 static REALLOCS: AtomicUsize = AtomicUsize::new(0);
 static BYTES: AtomicUsize = AtomicUsize::new(0);
+static DEALLOCS: AtomicUsize = AtomicUsize::new(0);
+static RELEASED: AtomicUsize = AtomicUsize::new(0);
 
 // SAFETY: all operations delegate to System with the original arguments.
 // Instrumentation uses atomics only and never performs allocations.
 unsafe impl GlobalAlloc for CountingAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        if COUNTING.load(Relaxed) {
+        // SAFETY: the caller supplies the layout.
+        let result = unsafe { System.alloc(layout) };
+        if COUNTING.load(Relaxed) && !result.is_null() {
             ALLOCS.fetch_add(1, Relaxed);
             BYTES.fetch_add(layout.size(), Relaxed);
         }
-        // SAFETY: the caller supplies the layout.
-        unsafe { System.alloc(layout) }
+        result
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        if COUNTING.load(Relaxed) {
+        // SAFETY: the caller supplies the layout.
+        let result = unsafe { System.alloc_zeroed(layout) };
+        if COUNTING.load(Relaxed) && !result.is_null() {
             ALLOCS.fetch_add(1, Relaxed);
             BYTES.fetch_add(layout.size(), Relaxed);
         }
-        // SAFETY: the caller supplies the layout.
-        unsafe { System.alloc_zeroed(layout) }
+        result
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
-        if COUNTING.load(Relaxed) {
+        // SAFETY: forward the allocation and layout supplied by the caller.
+        let result = unsafe { System.realloc(ptr, layout, size) };
+        if COUNTING.load(Relaxed) && !result.is_null() {
             REALLOCS.fetch_add(1, Relaxed);
             BYTES.fetch_add(size, Relaxed);
+            RELEASED.fetch_add(layout.size(), Relaxed);
         }
-        // SAFETY: forward the allocation and layout supplied by the caller.
-        unsafe { System.realloc(ptr, layout, size) }
+        result
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        if COUNTING.load(Relaxed) {
+            DEALLOCS.fetch_add(1, Relaxed);
+            RELEASED.fetch_add(layout.size(), Relaxed);
+        }
         // SAFETY: forward the allocation and layout supplied by the caller.
         unsafe { System.dealloc(ptr, layout) }
     }
@@ -86,18 +96,23 @@ fn measure(name: &str, operations: usize, mut work: impl FnMut()) {
     ALLOCS.store(0, Relaxed);
     REALLOCS.store(0, Relaxed);
     BYTES.store(0, Relaxed);
+    DEALLOCS.store(0, Relaxed);
+    RELEASED.store(0, Relaxed);
     COUNTING.store(true, Relaxed);
     work();
     COUNTING.store(false, Relaxed);
 
     let median = samples[SAMPLES / 2];
     let throughput = 1e9 / median;
+    let allocated = BYTES.load(Relaxed);
+    let released = RELEASED.load(Relaxed);
+    let net = allocated as i128 - released as i128;
     println!(
-        "{name},{operations},{median:.3},{:.3},{throughput:.0},{},{},{}",
+        "{name},{operations},{median:.3},{:.3},{throughput:.0},{},{},{},{allocated},{released},{net}",
         samples[0],
         ALLOCS.load(Relaxed),
         REALLOCS.load(Relaxed),
-        BYTES.load(Relaxed),
+        DEALLOCS.load(Relaxed),
     );
 }
 
@@ -124,7 +139,7 @@ fn registry_case(name: &str, width: usize, cancel_half: bool) {
 
 fn main() {
     println!(
-        "case,operations,median_ns_per_op,min_ns_per_op,median_ops_per_sec,alloc_calls,realloc_calls,requested_bytes"
+        "case,operations,median_ns_per_op,min_ns_per_op,median_ops_per_sec,alloc_calls,realloc_calls,dealloc_calls,requested_bytes,released_bytes,net_bytes"
     );
 
     let slot = WakerSlot::new();
