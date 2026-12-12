@@ -125,11 +125,10 @@ fn ready_poll_releases_registration_before_delayed_producer_wake() {
     let mut cx = Context::from_waker(&waker);
     assert!(receiver.poll_recv(&mut cx).is_pending());
 
-    // Model a producer preempted between unlocking its queue and calling wake.
+    // Model a ready queue before its consumer registration is removed.
     sender.shared.lock().queue.push_back(7);
     assert_eq!(receiver.poll_recv(&mut cx), Poll::Ready(Some(7)));
-    assert!(sender.shared.consumer.take().is_none());
-    sender.shared.consumer.wake();
+    assert!(sender.shared.lock().consumer.is_none());
     assert_eq!(counter.0.load(Ordering::SeqCst), 0);
 
     assert!(receiver.poll_recv(&mut cx).is_pending());
@@ -159,5 +158,79 @@ fn concurrent_producer_and_consumer_preserve_order_under_backpressure() {
             );
         });
         worker.join().unwrap();
+    });
+}
+
+#[test]
+fn unchanged_pending_poll_does_not_clone_consumer_waker() {
+    static CLONES: AtomicUsize = AtomicUsize::new(0);
+    let (sender, mut receiver) = bounded(1);
+    let waker = crate::testsupport::clone_counting_waker(&CLONES);
+    let mut cx = Context::from_waker(&waker);
+    for _ in 0..1024 {
+        assert!(receiver.poll_recv(&mut cx).is_pending());
+    }
+    assert_eq!(CLONES.load(Ordering::SeqCst), 1);
+    assert_eq!(sender.try_send(7), Ok(()));
+    assert_eq!(receiver.poll_recv(&mut cx), Poll::Ready(Some(7)));
+    assert_eq!(CLONES.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn draining_closed_fifo_releases_queue_storage_while_receiver_lives() {
+    let (sender, mut receiver) = bounded(64);
+    for value in 0..64 {
+        assert_eq!(sender.try_send(value), Ok(()));
+    }
+    drop(sender);
+    let mut cx = Context::from_waker(Waker::noop());
+    for value in 0..64 {
+        assert_eq!(receiver.poll_recv(&mut cx), Poll::Ready(Some(value)));
+    }
+    assert_eq!(receiver.poll_recv(&mut cx), Poll::Ready(None));
+    let state = receiver.shared.lock();
+    assert_eq!(state.queue.capacity(), 0);
+    assert!(state.consumer.is_none());
+}
+
+#[test]
+fn multiple_blocking_producers_are_released_by_available_space() {
+    let (sender, mut receiver) = bounded(2);
+    assert_eq!(sender.try_send(0), Ok(()));
+    assert_eq!(sender.try_send(1), Ok(()));
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| sender.send_blocking(2));
+        let second = scope.spawn(|| sender.send_blocking(3));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while sender.shared.lock().blocked_senders != 2 {
+            if std::time::Instant::now() >= deadline {
+                receiver.close();
+                panic!("producers did not reach backpressure");
+            }
+            std::thread::yield_now();
+        }
+        let mut cx = Context::from_waker(Waker::noop());
+        assert_eq!(receiver.poll_recv(&mut cx), Poll::Ready(Some(0)));
+        assert_eq!(receiver.poll_recv(&mut cx), Poll::Ready(Some(1)));
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            crate::testsupport::block_on(async {
+                let a = std::future::poll_fn(|cx| receiver.poll_recv(cx))
+                    .await
+                    .unwrap();
+                let b = std::future::poll_fn(|cx| receiver.poll_recv(cx))
+                    .await
+                    .unwrap();
+                [a, b]
+            })
+        }));
+        if result.is_err() {
+            receiver.close();
+        }
+        let mut values = result.unwrap();
+        values.sort_unstable();
+        assert_eq!(values, [2, 3]);
+        assert_eq!(first.join().unwrap(), Ok(()));
+        assert_eq!(second.join().unwrap(), Ok(()));
+        assert_eq!(sender.shared.lock().blocked_senders, 0);
     });
 }
