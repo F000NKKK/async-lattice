@@ -144,8 +144,10 @@ impl<T> Receiver<T> {
         // registration cannot strand the consumer.
         self.shared.consumer.register(cx.waker());
         let result = self.shared.receive();
-        if result.is_ready() {
-            drop(self.shared.consumer.take());
+        if result.is_ready()
+            && let Some(waker) = self.shared.consumer.take()
+        {
+            super::waker::drop_guarded(waker);
         }
         result
     }
