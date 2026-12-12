@@ -6,6 +6,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Isolate foreign waker panics across semaphores, FIFO/event channels,
+  completion, waker slots and waiter drains. The fair semaphore now clones
+  and destroys application wakers outside its state lock, preserving FIFO
+  admission and cancellation even when callbacks re-enter the semaphore.
+
 - Shared `WaiterRegistry` for allocation-recycling waiter registration,
   cancellation and overlapping wake passes under a caller-owned lock.
 
