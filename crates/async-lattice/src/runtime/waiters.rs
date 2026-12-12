@@ -33,6 +33,19 @@ impl WaiterRegistry {
         Self::default()
     }
 
+    /// Checks an existing registration by reference, without cloning a waker.
+    /// The caller must hold the same lock used for registration and removal.
+    pub fn matches(&self, entry: Option<WaiterKey>, waker: &Waker) -> bool {
+        entry.is_some_and(|(epoch, idx)| {
+            epoch == self.epoch
+                && self
+                    .waiters
+                    .get(idx)
+                    .and_then(Option::as_ref)
+                    .is_some_and(|stored| stored.will_wake(waker))
+        })
+    }
+
     /// Registers a pre-cloned waker. Returns a displaced or unused waker
     /// that must be dropped after releasing the caller's lock.
     pub fn register(&mut self, entry: &mut Option<WaiterKey>, waker: Waker) -> Option<Waker> {
