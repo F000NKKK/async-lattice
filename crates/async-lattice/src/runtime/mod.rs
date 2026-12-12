@@ -21,5 +21,7 @@ pub mod semaphore;
 /// Repeatable predicate-based change notifications.
 pub mod signal;
 pub mod timer;
+/// Caller-locked allocation-recycling waiter registry.
+pub mod waiters;
 /// Single-consumer wake registration.
 pub mod waker;

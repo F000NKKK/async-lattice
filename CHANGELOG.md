@@ -6,6 +6,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Shared `WaiterRegistry` for allocation-recycling waiter registration,
+  cancellation and overlapping wake passes under a caller-owned lock.
+
 - `ChangeSignal` shares repeatable predicate-change notifications, with
   independent cancellation and no allocation when notifying an empty generation.
 

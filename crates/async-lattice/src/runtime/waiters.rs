@@ -1,0 +1,183 @@
+//! Caller-locked, allocation-recycling async waiter registration.
+//!
+//! The owner supplies synchronization and the readiness predicate. The
+//! registry only manages keys and two reusable buffers. Foreign waker clone,
+//! wake and drop must run outside the owner's lock.
+
+use std::{
+    mem,
+    panic::{AssertUnwindSafe, catch_unwind},
+    task::Waker,
+};
+
+/// Generation and slot of a registered waiter. Each logical waiter owns
+/// its key exclusively; do not copy it into another waiter's state.
+pub type WaiterKey = (u64, usize);
+
+/// Waiter state for a caller-owned lock and predicate. No runtime, worker,
+/// timer, internal mutex or per-notification allocation is introduced.
+#[derive(Default)]
+pub struct WaiterRegistry {
+    waiters: Vec<Option<Waker>>,
+    spare: Vec<Option<Waker>>,
+    live: usize,
+    epoch: u64,
+    draining: bool,
+    redrain: bool,
+}
+
+impl WaiterRegistry {
+    /// Creates an empty registry without allocating either buffer.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Registers a pre-cloned waker. Returns a displaced or unused waker
+    /// that must be dropped after releasing the caller's lock.
+    pub fn register(&mut self, entry: &mut Option<WaiterKey>, waker: Waker) -> Option<Waker> {
+        if let Some((epoch, idx)) = *entry
+            && epoch == self.epoch
+            && let Some(slot) = self.waiters.get_mut(idx)
+        {
+            return match slot {
+                Some(old) if old.will_wake(&waker) => Some(waker),
+                Some(old) => Some(mem::replace(old, waker)),
+                None => {
+                    *slot = Some(waker);
+                    self.live += 1;
+                    None
+                }
+            };
+        }
+        let idx = match self.waiters.iter().position(Option::is_none) {
+            Some(idx) => {
+                self.waiters[idx] = Some(waker);
+                idx
+            }
+            None => {
+                self.waiters.push(Some(waker));
+                self.waiters.len() - 1
+            }
+        };
+        self.live += 1;
+        *entry = Some((self.epoch, idx));
+        None
+    }
+
+    /// Unregisters this waiter if its key still belongs to the current
+    /// generation. Drop the returned waker outside the caller's lock.
+    pub fn remove(&mut self, entry: &mut Option<WaiterKey>) -> Option<Waker> {
+        let (epoch, idx) = entry.take()?;
+        if epoch != self.epoch {
+            return None;
+        }
+        let waker = self.waiters.get_mut(idx)?.take();
+        if waker.is_some() {
+            self.live -= 1;
+        }
+        waker
+    }
+
+    /// Starts a wake pass, or requests a second pass of an active drainer.
+    /// A returned buffer belongs to the drainer until `finish_drain` or
+    /// `abort_drain`; invoke its wakers outside the caller's lock.
+    /// Tombstones alone are cleared in place without swapping buffers.
+    pub fn start_drain(&mut self) -> Option<Vec<Option<Waker>>> {
+        if self.live == 0 {
+            if !self.waiters.is_empty() {
+                self.waiters.clear();
+                self.epoch = self.epoch.wrapping_add(1);
+            }
+            return None;
+        }
+        if self.draining {
+            self.redrain = true;
+            return None;
+        }
+        let spare = mem::take(&mut self.spare);
+        let drained = mem::replace(&mut self.waiters, spare);
+        self.epoch = self.epoch.wrapping_add(1);
+        self.live = 0;
+        self.draining = true;
+        Some(drained)
+    }
+
+    /// Recycles an emptied drain buffer. Returns true if an overlapping
+    /// notification requires waking the next batch; in that case the
+    /// supplied buffer now contains that batch. Otherwise it is empty.
+    ///
+    /// Call only from the active drainer, after waking the entire batch.
+    pub fn finish_drain(&mut self, drained: &mut Vec<Option<Waker>>) -> bool {
+        debug_assert!(self.draining && drained.is_empty());
+        if self.redrain && self.live > 0 {
+            self.redrain = false;
+            mem::swap(&mut self.waiters, drained);
+            self.epoch = self.epoch.wrapping_add(1);
+            self.live = 0;
+            return true;
+        }
+        self.redrain = false;
+        self.draining = false;
+        self.spare = mem::take(drained);
+        false
+    }
+
+    /// Resets a drain interrupted by unwinding and returns any newly
+    /// registered waiters. The owner must wake those outside its lock.
+    /// Intended for the active drainer's unwind guard.
+    pub fn abort_drain(&mut self) -> Option<Vec<Option<Waker>>> {
+        self.draining = false;
+        self.redrain = false;
+        (self.live > 0).then(|| {
+            self.epoch = self.epoch.wrapping_add(1);
+            self.live = 0;
+            mem::take(&mut self.waiters)
+        })
+    }
+
+    /// Number of live registrations.
+    pub fn live_count(&self) -> usize {
+        self.live
+    }
+
+    /// Number of slots in the active buffer, including tombstones.
+    pub fn registered_slots(&self) -> usize {
+        self.waiters.len()
+    }
+
+    /// Whether a wake pass is currently in progress.
+    pub fn is_draining(&self) -> bool {
+        self.draining
+    }
+
+    /// Diagnostic allocation identities and capacities of the two buffers,
+    /// for verifying storage reuse. Identities must not be dereferenced.
+    pub fn buffer_storage(&self) -> (usize, usize, usize, usize) {
+        (
+            self.waiters.as_ptr().addr(),
+            self.waiters.capacity(),
+            self.spare.as_ptr().addr(),
+            self.spare.capacity(),
+        )
+    }
+}
+
+/// Wakes a drained batch outside the caller's lock. Each wake is individually
+/// panic-isolated, and the empty buffer retains its allocation. A custom
+/// panic payload whose destructor panics may still unwind; the caller must
+/// guard its drain state against that residual.
+pub fn wake_drained(drained: &mut Vec<Option<Waker>>) {
+    for waker in drained.drain(..).flatten() {
+        let _ = catch_unwind(AssertUnwindSafe(move || waker.wake()));
+    }
+}
+
+/// Drops a displaced or cancelled waker outside the caller's lock, catching
+/// a panic in its destructor. A panic payload's own destructor may unwind.
+pub fn drop_guarded(waker: Waker) {
+    let _ = catch_unwind(AssertUnwindSafe(move || drop(waker)));
+}
+
+#[cfg(all(test, feature = "test-support"))]
+#[path = "waiters/tests.rs"]
+mod tests;

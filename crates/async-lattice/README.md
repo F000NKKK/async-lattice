@@ -41,6 +41,8 @@ Zero dependencies, no threads, no I/O — pure `std`.
 - **`TaskSet` / `timeout_with_timer`**: shared task ownership and caller-provided timers.
 - **`Completion<T>` / `ChangeSignal`**: one-shot results and repeatable
   predicate-change notifications with independent cancellation.
+- **`WaiterRegistry`**: caller-locked waiter registration and allocation-recycling
+  wake passes for resource pools with custom readiness predicates.
 - **`runtime::fifo`**: bounded FIFO for existing blocking workers and async
   consumers; close wakes blocked producers without spawning a thread.
 - **`bounded_resync` / `WakerSlot`**: shared event queue and wake registration,

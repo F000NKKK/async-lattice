@@ -17,6 +17,7 @@
 //! - [`runtime::timer`]: deadline helpers built on the executor's timer.
 //! - [`runtime::completion`]: one-shot broadcast completion.
 //! - [`runtime::signal`]: repeatable predicate-based change notifications.
+//! - [`runtime::waiters`]: allocation-recycling waiter registration.
 //! - [`runtime::fifo`]: bounded FIFO for blocking producers and async consumers.
 //! - [`runtime::channel`]: bounded event channels with overflow resynchronization.
 //! - [`runtime::waker`]: single-consumer wake registration.
