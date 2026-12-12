@@ -29,3 +29,21 @@ fn block_on_wakes_from_external_thread() {
     });
     assert_eq!(value, "woken");
 }
+
+#[test]
+#[should_panic(expected = "test future did not make progress")]
+fn block_on_timeout_rejects_pending_without_wake() {
+    block_on_timeout(std::future::pending::<()>(), Duration::ZERO);
+}
+
+#[test]
+#[should_panic(expected = "test future did not make progress")]
+fn block_on_timeout_rejects_continuous_self_wake() {
+    block_on_timeout(
+        std::future::poll_fn(|cx| {
+            cx.waker().wake_by_ref();
+            Poll::<()>::Pending
+        }),
+        Duration::ZERO,
+    );
+}
