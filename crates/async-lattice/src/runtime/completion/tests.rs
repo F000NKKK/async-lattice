@@ -3,7 +3,7 @@ use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
 };
-use std::task::Wake;
+use std::task::{Wake, Waker};
 
 #[derive(Default)]
 struct Counter(AtomicUsize);
@@ -37,12 +37,12 @@ fn all_live_waiters_wake_and_cancelled_waiters_unregister() {
     assert!(Pin::new(&mut second).poll(&mut cx).is_pending());
     assert!(Pin::new(&mut cancelled).poll(&mut cx).is_pending());
     drop(cancelled);
-    assert_eq!(completed.waiters.lock().unwrap().entries.len(), 2);
+    assert_eq!(completed.waiters.lock().unwrap().live_count(), 2);
     assert_eq!(completed.complete(42), Ok(()));
     assert_eq!(counter.0.load(Ordering::SeqCst), 2);
     assert_eq!(Pin::new(&mut first).poll(&mut cx), Poll::Ready(&42));
     assert_eq!(Pin::new(&mut second).poll(&mut cx), Poll::Ready(&42));
-    assert!(completed.waiters.lock().unwrap().entries.is_empty());
+    assert_eq!(completed.waiters.lock().unwrap().live_count(), 0);
 }
 
 #[test]
@@ -94,4 +94,78 @@ fn panicking_waker_does_not_strand_other_waiters() {
     );
     assert_eq!(completed.complete(()), Ok(()));
     assert_eq!(counter.0.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn completion_releases_registration_buffers_after_publication() {
+    let completed = Completion::new();
+    let mut waiters: Vec<_> = (0..4096).map(|_| completed.wait()).collect();
+    let mut cx = Context::from_waker(Waker::noop());
+    for wait in &mut waiters {
+        assert!(Pin::new(wait).poll(&mut cx).is_pending());
+    }
+    assert_eq!(completed.waiters.lock().unwrap().live_count(), 4096);
+
+    // Cancel half the registrations before publishing.
+    waiters.truncate(2048);
+    assert_eq!(completed.waiters.lock().unwrap().live_count(), 2048);
+    assert_eq!(completed.complete(7), Ok(()));
+    let registry = completed.waiters.lock().unwrap();
+    assert_eq!(registry.live_count(), 0);
+    assert_eq!(registry.registered_slots(), 0);
+    let (_, active, _, spare) = registry.buffer_storage();
+    assert_eq!((active, spare), (0, 0));
+    drop(registry);
+    for wait in &mut waiters {
+        assert_eq!(Pin::new(wait).poll(&mut cx), Poll::Ready(&7));
+    }
+}
+
+#[test]
+fn publication_racing_registration_never_strands_a_waiter() {
+    use std::{
+        sync::Barrier,
+        thread,
+        time::{Duration, Instant},
+    };
+
+    struct ThreadWake(thread::Thread);
+    impl Wake for ThreadWake {
+        fn wake(self: Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+
+    for value in 0..32 {
+        let completed = Completion::new();
+        let start = Barrier::new(5);
+        thread::scope(|scope| {
+            let workers: Vec<_> = (0..4)
+                .map(|_| {
+                    scope.spawn(|| {
+                        let waker = Waker::from(Arc::new(ThreadWake(thread::current())));
+                        let mut cx = Context::from_waker(&waker);
+                        let mut wait = completed.wait();
+                        start.wait();
+                        let deadline = Instant::now() + Duration::from_secs(5);
+                        loop {
+                            if let Poll::Ready(result) = Pin::new(&mut wait).poll(&mut cx) {
+                                assert_eq!(*result, value);
+                                break;
+                            }
+                            let remaining = deadline.saturating_duration_since(Instant::now());
+                            assert!(!remaining.is_zero(), "completion lost a wake");
+                            thread::park_timeout(remaining);
+                        }
+                    })
+                })
+                .collect();
+            start.wait();
+            assert_eq!(completed.complete(value), Ok(()));
+            for worker in workers {
+                worker.join().unwrap();
+            }
+        });
+        assert_eq!(completed.waiters.lock().unwrap().live_count(), 0);
+    }
 }
