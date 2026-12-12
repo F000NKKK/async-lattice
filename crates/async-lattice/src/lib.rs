@@ -4,8 +4,8 @@
 //! Lattice crates share: the application-owned
 //! [`BackgroundExecutor`](executor::BackgroundExecutor) contract, deadline
 //! helpers ([`Sleep`](runtime::timer::Sleep),
-//! [`timeout`](runtime::timer::timeout)), and a bounded, fair
-//! [`Semaphore`](runtime::semaphore::Semaphore). Nothing in this crate starts a runtime,
+//! [`timeout`](runtime::timer::timeout)), a bounded, fair
+//! [`Semaphore`](runtime::semaphore::Semaphore), event channels and waker slots. Nothing in this crate starts a runtime,
 //! spawns a thread, or references a scheduler crate; an application supplies a
 //! [`BackgroundExecutor`](executor::BackgroundExecutor) adapter for whatever
 //! runtime it uses.
@@ -15,6 +15,8 @@
 //! - [`executor`]: background task and timer interfaces.
 //! - [`runtime::semaphore`]: a bounded, fair (FIFO) async semaphore.
 //! - [`runtime::timer`]: deadline helpers built on the executor's timer.
+//! - [`runtime::channel`]: bounded event channels with overflow resynchronization.
+//! - [`runtime::waker`]: single-consumer wake registration.
 //!
 //! The public API is feature-free: every item above is always available. The
 //! single Cargo feature, `test-support`, is empty and gates only test code.
@@ -28,8 +30,7 @@ pub mod executor;
 
 /// Executor-neutral admission and deadline primitives.
 ///
-/// The public paths are `async_lattice::runtime::semaphore` and
-/// `async_lattice::runtime::timer`.
+/// Provides shared admission, timers, event channels and wake registration.
 pub mod runtime;
 
 #[cfg(feature = "test-support")]

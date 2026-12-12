@@ -1,9 +1,11 @@
 use super::*;
-use std::sync::{
-    Arc,
-    atomic::{AtomicUsize, Ordering},
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    task::Wake,
 };
-use std::task::Wake;
 
 #[derive(Default)]
 struct Counter(AtomicUsize);

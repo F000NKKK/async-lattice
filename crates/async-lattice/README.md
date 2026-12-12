@@ -21,7 +21,8 @@
 Runtime-agnostic async primitives for the
 [Lattice](https://github.com/F000NKKK/async-lattice) networking stack: the
 application-owned executor contract, deadline helpers, and a bounded, fair
-semaphore. Zero dependencies, no threads, no I/O — pure `std`.
+semaphore, bounded event channels and single-consumer wake registration.
+Zero dependencies, no threads, no I/O — pure `std`.
 
 > Lattice crates consume these primitives through stable re-exports of their
 > facades. Depend on `async-lattice` directly when building a library or
@@ -37,6 +38,9 @@ semaphore. Zero dependencies, no threads, no I/O — pure `std`.
   `TimeoutResult::Value` or `TimeoutError::Elapsed` and drops the loser.
 - ✅ **`Semaphore`**: bounded, FIFO-fair permits (`Permit`, `OwnedPermit`,
   `Acquire`, `AcquireOwned`) with cancellation/drop safety and typed `close`.
+- **`TaskSet` / `timeout_with_timer`**: shared task ownership and caller-provided timers.
+- **`bounded_resync` / `WakerSlot`**: shared event queue and wake registration,
+  without a runtime or worker thread.
 - ✅ **Zero dependencies**: `cargo tree -e normal` lists exactly this crate —
   enforced by CI.
 
@@ -93,8 +97,8 @@ assert!(matches!(raced, TimeoutResult::Value("done")));
 
 ## ⚙️ Runtime Behavior
 
-No public item names a scheduler crate; the only source of time is
-`BackgroundExecutor::sleep`, which the application implements. The semaphore
+No public item names a scheduler crate; the application supplies timers
+through `BackgroundExecutor::sleep` or a caller-provided timer future. The semaphore
 grants in FIFO order — a fresh caller never overtakes queued waiters — and
 dropping an acquisition, permit, or `Sleep` releases resources deterministically.
 

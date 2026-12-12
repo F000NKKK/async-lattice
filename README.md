@@ -29,7 +29,8 @@
 
 **Async Lattice** is the shared, runtime-agnostic async primitives crate for
 the Lattice networking stack. It ships the application-owned executor
-contract, deadline helpers, and a bounded, fair semaphore — nothing else.
+contract, deadline helpers, a bounded fair semaphore, event channels and
+single-consumer waker registration.
 
 Networking libraries in the Lattice family must not decide which async
 runtime their users get. Embedding a scheduler inside a library forces it on
@@ -45,8 +46,8 @@ public API**, and never spawns a thread, task, or reactor. It compiles with
 ### 🎯 Why Async Lattice?
 
 - **🚫 No runtime chosen for you**: no public item names a scheduler crate;
-  the only source of time is `BackgroundExecutor::sleep`, which the
-  application implements.
+  timers are supplied by the application, either via `BackgroundExecutor::sleep`
+  or directly.
 - **🧱 Zero dependencies**: the dependency tree of a crate that depends on
   Async Lattice is exactly that crate. CI enforces this with a hard
   zero-dependency gate.

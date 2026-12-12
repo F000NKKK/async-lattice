@@ -1,4 +1,5 @@
 use super::*;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[derive(Debug, PartialEq, Eq)]
 enum TestError {
@@ -10,7 +11,6 @@ const CAPACITY: usize = 256;
 fn bounded<E>() -> (Sender<E, TestError>, Receiver<E, TestError>) {
     bounded_resync(CAPACITY, || TestError::InvalidState)
 }
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn poll<E>(receiver: &mut Receiver<E, TestError>) -> Poll<Option<Result<E, TestError>>> {
     let waker = std::task::Waker::noop();
@@ -262,4 +262,34 @@ fn exercise_sender_paths<E: Copy + Send + 'static>(event: E, resync: E) {
 fn sender_paths_are_exercised_for_common_event_types() {
     exercise_sender_paths::<u32>(1, 99);
     exercise_sender_paths::<i32>(1, 99);
+}
+
+#[test]
+fn zero_capacity_coalesces_events_without_queue_growth() {
+    let (sender, mut receiver) = bounded_resync(0, || TestError::InvalidState);
+    assert!(sender.send(1, || 99));
+    assert!(sender.send(2, || panic!("marker already pending")));
+    assert!(matches!(poll(&mut receiver), Poll::Ready(Some(Ok(99)))));
+    assert!(poll(&mut receiver).is_pending());
+    drop(sender);
+    assert!(matches!(poll(&mut receiver), Poll::Ready(None)));
+}
+
+#[test]
+fn latest_terminal_error_is_delivered_once_after_close() {
+    let (sender, mut receiver) = bounded_resync(1, || 0);
+    assert!(sender.send(7, || 99));
+    assert!(sender.send_error(1));
+    assert!(sender.send_error(2));
+    drop(sender);
+    let mut cx = Context::from_waker(Waker::noop());
+    assert_eq!(
+        Pin::new(&mut receiver).poll_recv(&mut cx),
+        Poll::Ready(Some(Ok(7)))
+    );
+    assert_eq!(
+        Pin::new(&mut receiver).poll_recv(&mut cx),
+        Poll::Ready(Some(Err(2)))
+    );
+    assert_eq!(Pin::new(&mut receiver).poll_recv(&mut cx), Poll::Ready(None));
 }

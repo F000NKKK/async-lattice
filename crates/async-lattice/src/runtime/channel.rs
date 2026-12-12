@@ -39,10 +39,7 @@ struct Channel<E> {
 /// If an overflow marker factory panics, the channel closes with the error
 /// produced by `panic_error` and resumes the original panic. The error
 /// factory must not panic.
-pub fn bounded_resync<E, F>(
-    capacity: usize,
-    panic_error: fn() -> F,
-) -> (Sender<E, F>, Receiver<E, F>) {
+pub fn bounded_resync<E, F>(capacity: usize, panic_error: fn() -> F) -> (Sender<E, F>, Receiver<E, F>) {
     let state = Arc::new(Mutex::new(Channel {
         queue: VecDeque::new(),
         sender_alive: true,
@@ -179,12 +176,19 @@ impl<E, F> Sender<E, F> {
         if !state.receiver_alive || !state.sender_alive {
             return false;
         }
+        // Keep closure and error publication ordered with the sender state.
+        // On poisoning, release the state guard before propagating the panic.
+        let mut terminal = match self.terminal_error.lock() {
+            Ok(terminal) => terminal,
+            Err(poisoned) => {
+                drop(state);
+                drop(poisoned);
+                panic!("async event sender poisoned");
+            }
+        };
+        let old = terminal.replace(error);
+        drop(terminal);
         drop(state);
-        let old = self
-            .terminal_error
-            .lock()
-            .expect("async event sender poisoned")
-            .replace(error);
         drop(old);
         true
     }

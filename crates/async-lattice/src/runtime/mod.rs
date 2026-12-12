@@ -11,10 +11,9 @@
 //! - `timer` builds a deadline future from the executor's timer and races a
 //!   user future against it.
 
-pub mod semaphore;
-pub mod timer;
-
 /// Bounded, executor-neutral event channels with resynchronization.
 pub mod channel;
+pub mod semaphore;
+pub mod timer;
 /// Single-consumer wake registration.
 pub mod waker;
