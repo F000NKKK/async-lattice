@@ -166,12 +166,12 @@ fn closed_consumer_is_reported_while_a_resync_is_pending() {
 }
 
 #[test]
-#[should_panic(expected = "async event sender poisoned")]
-fn poisoned_async_terminal_error_mutex_is_reported() {
+#[should_panic(expected = "event channel poisoned")]
+fn poisoned_channel_mutex_is_reported_on_send_error() {
     let (sender, _receiver) = bounded::<u32>();
-    let terminal_error = Arc::clone(&sender.terminal_error);
+    let state = Arc::clone(&sender.state);
     let _ = std::thread::spawn(move || {
-        let _guard = terminal_error.lock().unwrap();
+        let _guard = state.lock().unwrap();
         panic!("poison async terminal error");
     })
     .join();
@@ -179,12 +179,12 @@ fn poisoned_async_terminal_error_mutex_is_reported() {
 }
 
 #[test]
-#[should_panic(expected = "async event sender poisoned")]
-fn poisoned_async_receiver_mutex_is_reported() {
+#[should_panic(expected = "event channel poisoned")]
+fn poisoned_channel_mutex_is_reported_on_receive() {
     let (sender, mut receiver) = bounded::<u32>();
-    let terminal_error = Arc::clone(&receiver.terminal_error);
+    let state = Arc::clone(&receiver.state);
     let _ = std::thread::spawn(move || {
-        let _guard = terminal_error.lock().unwrap();
+        let _guard = state.lock().unwrap();
         panic!("poison async receiver");
     })
     .join();
@@ -320,15 +320,13 @@ fn foreign_waker_panic_does_not_break_send_or_close() {
 #[test]
 fn receiver_drop_releases_queue_marker_and_error_while_sender_is_alive() {
     struct Probe {
-        state: std::sync::Weak<Mutex<Channel<Probe>>>,
-        terminal: std::sync::Weak<Mutex<Option<Probe>>>,
+        state: std::sync::Weak<Mutex<Channel<Probe, Probe>>>,
         unlocked: Arc<AtomicUsize>,
     }
     impl Drop for Probe {
         fn drop(&mut self) {
-            if let (Some(state), Some(terminal)) = (self.state.upgrade(), self.terminal.upgrade())
+            if let Some(state) = self.state.upgrade()
                 && state.try_lock().is_ok()
-                && terminal.try_lock().is_ok()
             {
                 self.unlocked.fetch_add(1, Ordering::SeqCst);
             }
@@ -339,7 +337,6 @@ fn receiver_drop_releases_queue_marker_and_error_while_sender_is_alive() {
     let unlocked = Arc::new(AtomicUsize::new(0));
     let probe = || Probe {
         state: Arc::downgrade(&sender.state),
-        terminal: Arc::downgrade(&sender.terminal_error),
         unlocked: Arc::clone(&unlocked),
     };
     assert!(sender.send(probe(), || panic!("queue has room")));
@@ -351,7 +348,7 @@ fn receiver_drop_releases_queue_marker_and_error_while_sender_is_alive() {
     assert_eq!(unlocked.load(Ordering::SeqCst), 4);
     assert!(sender.state.lock().unwrap().queue.is_empty());
     assert!(sender.state.lock().unwrap().pending_resync.is_none());
-    assert!(sender.terminal_error.lock().unwrap().is_none());
+    assert!(sender.state.lock().unwrap().terminal_error.is_none());
     assert!(!sender.send(probe(), || panic!("receiver is gone")));
     assert_eq!(unlocked.load(Ordering::SeqCst), 5);
 }
@@ -379,6 +376,64 @@ fn receiver_drop_during_panicking_resync_does_not_retain_error() {
     drop(receiver);
     release.send(()).unwrap();
     assert!(worker.join().unwrap());
-    assert!(sender.terminal_error.lock().unwrap().is_none());
+    assert!(sender.state.lock().unwrap().terminal_error.is_none());
     assert!(!sender.send(2, || 99));
+}
+
+#[test]
+fn resync_finishing_after_receiver_drop_destroys_marker_unlocked() {
+    struct Probe {
+        state: std::sync::Weak<Mutex<Channel<Probe, ()>>>,
+        unlocked: Arc<AtomicUsize>,
+    }
+    impl Drop for Probe {
+        fn drop(&mut self) {
+            if let Some(state) = self.state.upgrade()
+                && state.try_lock().is_ok()
+            {
+                self.unlocked.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+    }
+
+    let (sender, receiver) = bounded_resync(0, || ());
+    let unlocked = Arc::new(AtomicUsize::new(0));
+    let (started, started_rx) = std::sync::mpsc::channel();
+    let (release, release_rx) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn({
+        let unlocked = Arc::clone(&unlocked);
+        move || {
+            let probe = || Probe {
+                state: Arc::downgrade(&sender.state),
+                unlocked: Arc::clone(&unlocked),
+            };
+            assert!(!sender.send(probe(), || {
+                started.send(()).unwrap();
+                release_rx.recv().unwrap();
+                probe()
+            }));
+            assert!(sender.state.lock().unwrap().pending_resync.is_none());
+        }
+    });
+    started_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap();
+    drop(receiver);
+    release.send(()).unwrap();
+    worker.join().unwrap();
+    assert_eq!(unlocked.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn closed_channel_releases_queue_allocation_after_drain() {
+    let (sender, mut receiver) = bounded::<usize>();
+    for value in 0..CAPACITY {
+        assert!(sender.send(value, || 999));
+    }
+    drop(sender);
+    for value in 0..CAPACITY {
+        assert_eq!(poll(&mut receiver), Poll::Ready(Some(Ok(value))));
+    }
+    assert_eq!(poll(&mut receiver), Poll::Ready(None));
+    assert_eq!(receiver.state.lock().unwrap().queue.capacity(), 0);
 }
