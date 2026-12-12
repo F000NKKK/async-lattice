@@ -4,11 +4,9 @@
 //! registry only manages keys and two reusable buffers. Foreign waker clone,
 //! wake and drop must run outside the owner's lock.
 
-use std::{
-    mem,
-    panic::{AssertUnwindSafe, catch_unwind},
-    task::Waker,
-};
+use std::{mem, task::Waker};
+
+use super::waker::wake_guarded;
 
 /// Generation and slot of a registered waiter. Each logical waiter owns
 /// its key exclusively; do not copy it into another waiter's state.
@@ -163,19 +161,18 @@ impl WaiterRegistry {
 }
 
 /// Wakes a drained batch outside the caller's lock. Each wake is individually
-/// panic-isolated, and the empty buffer retains its allocation. A custom
-/// panic payload whose destructor panics may still unwind; the caller must
-/// guard its drain state against that residual.
+/// panic-isolated, including panic payload destruction, and the empty buffer
+/// retains its allocation.
 pub fn wake_drained(drained: &mut Vec<Option<Waker>>) {
     for waker in drained.drain(..).flatten() {
-        let _ = catch_unwind(AssertUnwindSafe(move || waker.wake()));
+        wake_guarded(waker);
     }
 }
 
 /// Drops a displaced or cancelled waker outside the caller's lock, catching
-/// a panic in its destructor. A panic payload's own destructor may unwind.
+/// a panic in its destructor and isolating custom panic payloads.
 pub fn drop_guarded(waker: Waker) {
-    let _ = catch_unwind(AssertUnwindSafe(move || drop(waker)));
+    super::waker::drop_guarded(waker);
 }
 
 #[cfg(all(test, feature = "test-support"))]
