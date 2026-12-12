@@ -134,6 +134,15 @@ cargo test --features test-support
 - Preserve API contracts, portability and runtime independence. Confirm
   performance with measurements rather than weakening ownership guarantees.
 
+## Runtime benchmarks
+
+Run `cargo run --release -p async-lattice --example runtime_bench` to print
+CSV measurements for registration, handoff, completion, notification and
+bounded channels. Timing uses five samples after warm-up; allocation counters
+are collected in a separate pass. Requested and released bytes are cumulative
+within that pass; net bytes show their difference, not process RSS or a proof
+of leak freedom. Compare identical workloads on the same host and compiler.
+
 ## 📖 Documentation
 
 - **API reference**: [docs.rs/async-lattice](https://docs.rs/async-lattice)
