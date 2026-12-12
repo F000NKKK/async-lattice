@@ -48,3 +48,42 @@ pub trait BackgroundExecutor: Send + Sync {
     /// Creates a timer future.
     fn sleep(&self, duration: Duration) -> BoxTask;
 }
+
+/// Owns background task handles and requests cancellation of outstanding
+/// work on drop. The application still owns scheduling and execution.
+#[derive(Default)]
+pub struct TaskSet(Vec<Box<dyn BackgroundTask>>);
+
+impl TaskSet {
+    /// Removes handles whose tasks have finished.
+    pub fn prune(&mut self) {
+        self.0.retain(|task| !task.is_finished());
+    }
+
+    /// Returns the number of retained handles, including unpruned finished tasks.
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Returns whether no handles are retained.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Schedules work and retains the returned cancellation handle.
+    pub fn spawn(&mut self, executor: &dyn BackgroundExecutor, task: BoxTask) {
+        self.0.push(executor.spawn(task));
+    }
+}
+
+impl Drop for TaskSet {
+    fn drop(&mut self) {
+        for task in &self.0 {
+            task.cancel();
+        }
+    }
+}
+
+#[cfg(all(test, feature = "test-support"))]
+#[path = "executor/tests.rs"]
+mod tests;
