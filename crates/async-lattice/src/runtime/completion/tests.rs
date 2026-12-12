@@ -169,3 +169,19 @@ fn publication_racing_registration_never_strands_a_waiter() {
         assert_eq!(completed.waiters.lock().unwrap().live_count(), 0);
     }
 }
+
+#[test]
+fn repeated_poll_of_same_waiter_does_not_clone_waker() {
+    static CLONES: AtomicUsize = AtomicUsize::new(0);
+    let completion = Completion::new();
+    let waker = crate::testsupport::clone_counting_waker(&CLONES);
+    let mut cx = Context::from_waker(&waker);
+    let mut wait = completion.wait();
+    for _ in 0..1024 {
+        assert!(Pin::new(&mut wait).poll(&mut cx).is_pending());
+    }
+    assert_eq!(CLONES.load(Ordering::SeqCst), 1);
+    completion.complete(7).unwrap();
+    assert_eq!(Pin::new(&mut wait).poll(&mut cx), Poll::Ready(&7));
+    assert_eq!(CLONES.load(Ordering::SeqCst), 1);
+}
