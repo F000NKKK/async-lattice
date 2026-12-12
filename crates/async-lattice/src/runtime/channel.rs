@@ -14,23 +14,22 @@ use std::{
 
 /// Producer of ordered events and terminal errors.
 pub struct Sender<E, F> {
-    state: Arc<Mutex<Channel<E>>>,
-    terminal_error: Arc<Mutex<Option<F>>>,
+    state: Arc<Mutex<Channel<E, F>>>,
     capacity: usize,
     panic_error: fn() -> F,
 }
 
 /// Single consumer of events and terminal errors.
 pub struct Receiver<E, F> {
-    state: Arc<Mutex<Channel<E>>>,
-    terminal_error: Arc<Mutex<Option<F>>>,
+    state: Arc<Mutex<Channel<E, F>>>,
 }
 
-struct Channel<E> {
+struct Channel<E, F> {
     queue: VecDeque<E>,
     sender_alive: bool,
     receiver_alive: bool,
     pending_resync: Option<E>,
+    terminal_error: Option<F>,
     generating_resync: bool,
     waker: Option<Waker>,
 }
@@ -48,21 +47,17 @@ pub fn bounded_resync<E, F>(
         sender_alive: true,
         receiver_alive: true,
         pending_resync: None,
+        terminal_error: None,
         generating_resync: false,
         waker: None,
     }));
-    let terminal_error = Arc::new(Mutex::new(None));
     (
         Sender {
             state: Arc::clone(&state),
-            terminal_error: Arc::clone(&terminal_error),
             capacity,
             panic_error,
         },
-        Receiver {
-            state,
-            terminal_error,
-        },
+        Receiver { state },
     )
 }
 
@@ -86,16 +81,13 @@ impl<E, F> Receiver<E, F> {
             }
             if !state.sender_alive {
                 let old = state.waker.take();
+                let error = state.terminal_error.take();
+                let queue = std::mem::take(&mut state.queue);
                 drop(state);
                 discard_waker(old);
                 discard_waker(next_waker);
-                return Poll::Ready(
-                    self.terminal_error
-                        .lock()
-                        .expect("async event sender poisoned")
-                        .take()
-                        .map(Err),
-                );
+                drop(queue);
+                return Poll::Ready(error.map(Err));
             }
             if state
                 .waker
@@ -148,12 +140,21 @@ impl<E, F> Sender<E, F> {
                 Ok(marker) => {
                     state.generating_resync = false;
                     if !state.receiver_alive {
+                        drop(state);
+                        drop(marker);
                         return false;
                     }
                     state.pending_resync = Some(marker);
                 }
                 Err(panic) => {
-                    // The error factory must be evaluated outside channel locks.
+                    // Do not create an error for an already closed receiver.
+                    if !state.receiver_alive {
+                        state.generating_resync = false;
+                        state.sender_alive = false;
+                        drop(state);
+                        std::panic::resume_unwind(panic);
+                    }
+                    // The error factory must be evaluated outside the lock.
                     drop(state);
                     let error = (self.panic_error)();
                     let mut state = self.state.lock().expect("event channel poisoned");
@@ -166,17 +167,13 @@ impl<E, F> Sender<E, F> {
                         drop(error);
                         std::panic::resume_unwind(panic);
                     }
-                    let old = self
-                        .terminal_error
-                        .lock()
-                        .expect("async event sender poisoned")
-                        .replace(error);
+                    let old = state.terminal_error.replace(error);
                     let waker = state.waker.take();
                     drop(state);
-                    drop(old);
                     if let Some(waker) = waker {
                         super::waker::wake_guarded(waker);
                     }
+                    drop(old);
                     std::panic::resume_unwind(panic);
                 }
             }
@@ -199,22 +196,11 @@ impl<E, F> Sender<E, F> {
     /// Records a terminal error delivered after sender closure and queue
     /// drain. A later error replaces the previous one.
     pub fn send_error(&self, error: F) -> bool {
-        let state = self.state.lock().expect("event channel poisoned");
+        let mut state = self.state.lock().expect("event channel poisoned");
         if !state.receiver_alive || !state.sender_alive {
             return false;
         }
-        // Keep closure and error publication ordered with the sender state.
-        // On poisoning, release the state guard before propagating the panic.
-        let mut terminal = match self.terminal_error.lock() {
-            Ok(terminal) => terminal,
-            Err(poisoned) => {
-                drop(state);
-                drop(poisoned);
-                panic!("async event sender poisoned");
-            }
-        };
-        let old = terminal.replace(error);
-        drop(terminal);
+        let old = state.terminal_error.replace(error);
         drop(state);
         drop(old);
         true
@@ -223,7 +209,10 @@ impl<E, F> Sender<E, F> {
 
 impl<E, F> Drop for Sender<E, F> {
     fn drop(&mut self) {
-        let mut state = self.state.lock().expect("event channel poisoned");
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         state.sender_alive = false;
         let waker = state.waker.take();
         drop(state);
@@ -241,11 +230,7 @@ impl<E, F> Drop for Receiver<E, F> {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             state.receiver_alive = false;
-            let error = self
-                .terminal_error
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .take();
+            let error = state.terminal_error.take();
             (
                 std::mem::take(&mut state.queue),
                 state.pending_resync.take(),
@@ -253,7 +238,7 @@ impl<E, F> Drop for Receiver<E, F> {
                 state.waker.take(),
             )
         };
-        // No application destructor may run under either channel lock.
+        // No application destructor may run under the channel lock.
         // Release all retained resources even while the sender stays alive.
         discard_waker(waker);
         drop((queued, marker, error));
