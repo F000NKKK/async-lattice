@@ -86,3 +86,24 @@ pub(crate) fn block_on_timeout<F: std::future::Future>(future: F, timeout: Durat
 pub(crate) fn noop_waker() -> Waker {
     Waker::noop().clone()
 }
+
+/// A no-op waker that counts clone callbacks, not just live references.
+/// Used to verify that borrowed fast paths avoid even transient clones.
+pub(crate) fn clone_counting_waker(clones: &'static std::sync::atomic::AtomicUsize) -> Waker {
+    use std::task::{RawWaker, RawWakerVTable};
+
+    unsafe fn clone(data: *const ()) -> RawWaker {
+        // SAFETY: data always points to the static counter supplied below.
+        let counter = unsafe { &*data.cast::<std::sync::atomic::AtomicUsize>() };
+        counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        RawWaker::new(data, &VTABLE)
+    }
+
+    unsafe fn noop(_: *const ()) {}
+
+    static VTABLE: RawWakerVTable = RawWakerVTable::new(clone, noop, noop, noop);
+    let raw = RawWaker::new(std::ptr::from_ref(clones).cast(), &VTABLE);
+    // SAFETY: the data has static lifetime, is thread-safe, and all four
+    // callbacks operate without allocating or taking ownership of it.
+    unsafe { Waker::from_raw(raw) }
+}
