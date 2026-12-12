@@ -60,8 +60,8 @@
 //!
 //! The protocol keeps a single FIFO queue of waiters and a free-permit counter.
 //! A waiter is admitted when it is the head, the semaphore is open, and a
-//! permit is free. Waking is never done while the state lock is held, so a
-//! waker that re-enters the semaphore cannot deadlock it.
+//! permit is free. Foreign waker cloning, destruction and notification occur
+//! outside the state lock, allowing application callbacks to re-enter it.
 
 use std::{
     collections::VecDeque,
@@ -300,7 +300,7 @@ impl Semaphore {
     fn release(&self) {
         let head_waker = {
             let mut state = self.lock();
-            state.available = (state.available + 1).min(state.capacity);
+            state.available = state.available.saturating_add(1).min(state.capacity);
             state.queue.front_mut().and_then(Waiter::take_waker)
         };
         if let Some(waker) = head_waker {
@@ -311,7 +311,7 @@ impl Semaphore {
 
 /// Runs a waker outside the state lock.
 fn wake(waker: Waker) {
-    waker.wake();
+    super::waker::wake_guarded(waker);
 }
 
 /// Polls one acquisition step for the waiter tracked by `id`.
@@ -326,77 +326,101 @@ fn poll_acquire(
     done: &mut bool,
     cx: &mut Context<'_>,
 ) -> Step {
-    let mut state = sem.lock();
-    if state.closed {
-        if let Some(existing) = id.take() {
-            remove_queued(&mut state, existing);
+    let mut candidate = None;
+    loop {
+        let mut state = sem.lock();
+        if state.closed {
+            let removed = id
+                .take()
+                .and_then(|existing| remove_queued(&mut state, existing));
+            *done = true;
+            drop(state);
+            discard(removed);
+            discard(candidate);
+            return Step::Closed;
         }
-        *done = true;
-        return Step::Closed;
-    }
 
-    let is_head = id
-        .map(|id| state.queue.front().map(|w| w.id) == Some(id))
-        .unwrap_or(false);
+        let is_head = id
+            .map(|id| state.queue.front().map(|w| w.id) == Some(id))
+            .unwrap_or(false);
 
-    // Immediate grant only when this waiter is the head (or no one is queued)
-    // and a permit is free. A fresh waiter with a queued head must not take
-    // the fast path; it joins the tail below.
-    if (is_head || state.queue.is_empty()) && state.available > 0 {
-        if let Some(existing) = id.take() {
-            remove_queued(&mut state, existing);
+        // Only the queue head (or an unqueued caller with an empty queue)
+        // may claim a free permit.
+        if (is_head || state.queue.is_empty()) && state.available > 0 {
+            let removed = id
+                .take()
+                .and_then(|existing| remove_queued(&mut state, existing));
+            state.available -= 1;
+            *done = true;
+            let next = if state.available > 0 {
+                state.queue.front_mut().and_then(Waiter::take_waker)
+            } else {
+                None
+            };
+            drop(state);
+            discard(removed);
+            discard(candidate);
+            return Step::Granted(next);
         }
-        state.available -= 1;
-        *done = true;
-        // Cascade: another permit may still be free while waiters remain (for
-        // example, several permits were released before this head re-polled).
-        // Take the new head's waker under the lock so the caller can wake it
-        // after the lock is dropped, rather than stranding the remaining
-        // permit because the new head was never notified.
-        let next = if state.available > 0 {
-            state.queue.front_mut().and_then(Waiter::take_waker)
-        } else {
-            None
+
+        if let Some(existing) = *id
+            && let Some(entry) = state.queue.iter_mut().find(|w| w.id == existing)
+            && entry.waker.as_ref().is_some_and(|w| w.will_wake(cx.waker()))
+        {
+            drop(state);
+            discard(candidate);
+            return Step::Parked;
+        }
+
+        // RawWaker::clone may call application code. Clone without the
+        // mutex, then retry the entire predicate before installing it.
+        let Some(waker) = candidate.take() else {
+            drop(state);
+            candidate = Some(cx.waker().clone());
+            continue;
+        };
+        let displaced = match *id {
+            None => {
+                let next = state.next_id;
+                state.next_id = state.next_id.wrapping_add(1);
+                state.queue.push_back(Waiter {
+                    id: next,
+                    waker: Some(waker),
+                });
+                *id = Some(next);
+                None
+            }
+            Some(existing) => {
+                if let Some(entry) = state.queue.iter_mut().find(|w| w.id == existing) {
+                    entry.waker.replace(waker)
+                } else {
+                    Some(waker)
+                }
+            }
         };
         drop(state);
-        return Step::Granted(next);
+        discard(displaced);
+        return Step::Parked;
     }
-
-    match *id {
-        None => {
-            let next = state.next_id;
-            state.next_id = state.next_id.wrapping_add(1);
-            state.queue.push_back(Waiter {
-                id: next,
-                waker: Some(cx.waker().clone()),
-            });
-            *id = Some(next);
-        }
-        Some(existing) => {
-            if let Some(entry) = state.queue.iter_mut().find(|w| w.id == existing)
-                && entry
-                    .waker
-                    .as_ref()
-                    .is_none_or(|w| !w.will_wake(cx.waker()))
-            {
-                entry.waker = Some(cx.waker().clone());
-            }
-        }
-    }
-    Step::Parked
 }
 
-/// Removes a specific queued waiter, if present.
-fn remove_queued(state: &mut Shared, id: u64) {
-    if let Some(pos) = state.queue.iter().position(|w| w.id == id) {
-        state.queue.remove(pos);
+/// Removes a queued waiter, returning its waker for disposal outside the lock.
+fn remove_queued(state: &mut Shared, id: u64) -> Option<Waker> {
+    let pos = state.queue.iter().position(|w| w.id == id)?;
+    state
+        .queue
+        .remove(pos)
+        .and_then(|mut waiter| waiter.take_waker())
+}
+
+fn discard(waker: Option<Waker>) {
+    if let Some(waker) = waker {
+        super::waker::drop_guarded(waker);
     }
 }
 
 /// Cancels a queued waiter, waking the head if removal made it the new head.
-///
-/// Shared by every acquisition future's `Drop`. The next head's waker is taken
-/// under the lock and woken after the lock is released.
+/// Foreign waker destruction and notification both occur after unlocking.
 fn cancel_waiter(sem: &Semaphore, id: &mut Option<u64>, done: bool) {
     let Some(existing) = id.take() else {
         return;
@@ -404,17 +428,18 @@ fn cancel_waiter(sem: &Semaphore, id: &mut Option<u64>, done: bool) {
     if done {
         return;
     }
-    let waker = {
+    let (removed, waker) = {
         let mut state = sem.lock();
         let was_head = state.queue.front().map(|w| w.id) == Some(existing);
-        remove_queued(&mut state, existing);
-        if was_head {
-            // The permit (if free) may now satisfy the next waiter.
+        let removed = remove_queued(&mut state, existing);
+        let next = if was_head {
             state.queue.front_mut().and_then(Waiter::take_waker)
         } else {
             None
-        }
+        };
+        (removed, next)
     };
+    discard(removed);
     if let Some(waker) = waker {
         wake(waker);
     }
