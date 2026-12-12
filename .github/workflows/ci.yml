@@ -28,6 +28,7 @@ jobs:
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.100.0"
+          components: rustfmt
       - name: cargo fmt --check
         run: cargo fmt --all -- --check
       - name: cargo check --workspace
