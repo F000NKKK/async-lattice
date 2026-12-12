@@ -82,6 +82,20 @@ impl<'a, T> Future for Wait<'a, T> {
         if let Some(value) = this.completion.get() {
             return Poll::Ready(value);
         }
+        // A repeated poll of the same task only needs a borrowed comparison.
+        {
+            let waiters = this
+                .completion
+                .waiters
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if let Some(value) = this.completion.get() {
+                return Poll::Ready(value);
+            }
+            if waiters.matches(this.key, cx.waker()) {
+                return Poll::Pending;
+            }
+        }
         // Cloning a foreign waker may run arbitrary code. Recheck after it.
         let waker = cx.waker().clone();
         let mut waiters = this
