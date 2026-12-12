@@ -116,6 +116,24 @@ no test code:
 cargo test --features test-support
 ```
 
+## Ownership and performance rules
+
+- Borrow inputs with `&T`, `&mut T` or slices when their lifetimes fit the
+  operation. Move values into queues, tasks and buffers when ownership is
+  transferred. Do not copy payloads merely to satisfy the borrow checker.
+- Use `Arc` only at a genuine shared-ownership boundary (for example a task
+  that outlives its caller). Use `Weak` for non-owning back references where
+  a strong reference would create an ownership cycle.
+- Compare a stored waker by reference with `will_wake` before cloning.
+  `WakerSlot::register_owned` transfers an existing owner; caller-locked
+  registries use `WaiterRegistry::matches` before acquiring a new owner.
+- Keep foreign clone, wake and drop callbacks outside internal locks.
+  Recheck the readiness predicate after acquiring ownership outside a lock.
+- Bound queues and release retained values on cancellation or disconnection;
+  reuse buffers when their owner can actually use them again.
+- Preserve API contracts, portability and runtime independence. Confirm
+  performance with measurements rather than weakening ownership guarantees.
+
 ## 📖 Documentation
 
 - **API reference**: [docs.rs/async-lattice](https://docs.rs/async-lattice)
