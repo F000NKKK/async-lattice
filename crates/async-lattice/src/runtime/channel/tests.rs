@@ -296,3 +296,23 @@ fn latest_terminal_error_is_delivered_once_after_close() {
         Poll::Ready(None)
     );
 }
+
+#[test]
+fn foreign_waker_panic_does_not_break_send_or_close() {
+    struct PanicWake;
+    impl std::task::Wake for PanicWake {
+        fn wake(self: Arc<Self>) {
+            panic!("foreign wake");
+        }
+    }
+
+    let (sender, mut receiver) = bounded_resync(1, || TestError::InvalidState);
+    let waker = Waker::from(Arc::new(PanicWake));
+    let mut cx = Context::from_waker(&waker);
+    assert!(Pin::new(&mut receiver).poll_recv(&mut cx).is_pending());
+    assert!(sender.send(1, || 99));
+    assert_eq!(poll(&mut receiver), Poll::Ready(Some(Ok(1))));
+    assert!(Pin::new(&mut receiver).poll_recv(&mut cx).is_pending());
+    drop(sender);
+    assert_eq!(poll(&mut receiver), Poll::Ready(None));
+}
