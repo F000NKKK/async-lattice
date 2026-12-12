@@ -92,7 +92,9 @@ impl<E, F> Receiver<E, F> {
             if let Some(waker) = next_waker.take() {
                 let old = state.waker.replace(waker);
                 drop(state);
-                drop(old);
+                if let Some(old) = old {
+                    super::waker::drop_guarded(old);
+                }
                 return Poll::Pending;
             }
             // Clone outside the lock and recheck readiness before installing
@@ -151,7 +153,7 @@ impl<E, F> Sender<E, F> {
                     drop(state);
                     drop(old);
                     if let Some(waker) = waker {
-                        waker.wake();
+                        super::waker::wake_guarded(waker);
                     }
                     std::panic::resume_unwind(panic);
                 }
@@ -159,7 +161,7 @@ impl<E, F> Sender<E, F> {
             let waker = state.waker.take();
             drop(state);
             if let Some(waker) = waker {
-                waker.wake();
+                super::waker::wake_guarded(waker);
             }
             return true;
         }
@@ -167,7 +169,7 @@ impl<E, F> Sender<E, F> {
         let waker = state.waker.take();
         drop(state);
         if let Some(waker) = waker {
-            waker.wake();
+            super::waker::wake_guarded(waker);
         }
         true
     }
@@ -204,7 +206,7 @@ impl<E, F> Drop for Sender<E, F> {
         let waker = state.waker.take();
         drop(state);
         if let Some(waker) = waker {
-            waker.wake();
+            super::waker::wake_guarded(waker);
         }
     }
 }
@@ -215,7 +217,9 @@ impl<E, F> Drop for Receiver<E, F> {
         state.receiver_alive = false;
         let waker = state.waker.take();
         drop(state);
-        drop(waker);
+        if let Some(waker) = waker {
+            super::waker::drop_guarded(waker);
+        }
     }
 }
 
