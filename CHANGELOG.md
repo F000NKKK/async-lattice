@@ -6,6 +6,13 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Event-channel receiver shutdown promptly releases buffered events, resync
+  markers and terminal errors outside both locks, even with a live sender.
+  A resync failure racing with shutdown no longer retains an orphaned error.
+- Dense waiter registration advances a vacancy cursor instead of repeatedly
+  scanning the occupied prefix; cancelled slots and drain buffers remain reusable.
+- FIFO and event receivers clear obsolete wake registrations on ready polls.
+
 - Isolate foreign waker panics across semaphores, FIFO/event channels,
   completion, waker slots and waiter drains. The fair semaphore now clones
   and destroys application wakers outside its state lock, preserving FIFO
