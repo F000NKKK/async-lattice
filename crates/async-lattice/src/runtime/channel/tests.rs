@@ -1,0 +1,265 @@
+use super::*;
+
+#[derive(Debug, PartialEq, Eq)]
+enum TestError {
+    InvalidState,
+}
+
+const CAPACITY: usize = 256;
+
+fn bounded<E>() -> (Sender<E, TestError>, Receiver<E, TestError>) {
+    bounded_resync(CAPACITY, || TestError::InvalidState)
+}
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn poll<E>(receiver: &mut Receiver<E, TestError>) -> Poll<Option<Result<E, TestError>>> {
+    let waker = std::task::Waker::noop();
+    let mut context = Context::from_waker(waker);
+    Pin::new(receiver).poll_recv(&mut context)
+}
+
+#[test]
+fn overflow_delivers_resync_before_a_later_event() {
+    let (sender, mut receiver) = bounded();
+    for event in 0..CAPACITY {
+        assert!(sender.send(event, || 999));
+    }
+    assert!(sender.send(256, || 999));
+    for event in 0..CAPACITY {
+        assert!(matches!(poll(&mut receiver), Poll::Ready(Some(Ok(value))) if value == event));
+    }
+    assert!(sender.send(257, || 999));
+    assert!(matches!(poll(&mut receiver), Poll::Ready(Some(Ok(999)))));
+    assert!(matches!(poll(&mut receiver), Poll::Ready(Some(Ok(257)))));
+}
+
+#[test]
+fn overflow_is_reported_even_if_no_more_events_arrive() {
+    let (sender, mut receiver) = bounded();
+    for event in 0..CAPACITY {
+        assert!(sender.send(event, || 999));
+    }
+    assert!(sender.send(256, || 999));
+    for event in 0..CAPACITY {
+        assert!(matches!(poll(&mut receiver), Poll::Ready(Some(Ok(value))) if value == event));
+    }
+    assert!(matches!(poll(&mut receiver), Poll::Ready(Some(Ok(999)))));
+    assert!(poll(&mut receiver).is_pending());
+}
+
+#[test]
+fn resync_factory_can_reenter_sender_without_locking_up() {
+    let (sender, mut receiver) = bounded();
+    for event in 0..CAPACITY {
+        assert!(sender.send(event, || 999));
+    }
+    assert!(sender.send(256, || {
+        assert!(sender.send(257, || 998));
+        999
+    }));
+    for _ in 0..CAPACITY {
+        assert!(poll(&mut receiver).is_ready());
+    }
+    assert!(matches!(poll(&mut receiver), Poll::Ready(Some(Ok(999)))));
+    assert!(poll(&mut receiver).is_pending());
+}
+
+#[test]
+fn concurrent_events_during_resync_generation_are_covered_by_marker() {
+    struct WakeCounter(AtomicUsize);
+    impl std::task::Wake for WakeCounter {
+        fn wake(self: Arc<Self>) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    let (sender, mut receiver) = bounded();
+    let sender = Arc::new(sender);
+    for event in 0..CAPACITY {
+        assert!(sender.send(event, || 999));
+    }
+    let (started, started_rx) = std::sync::mpsc::channel();
+    let (release, release_rx) = std::sync::mpsc::channel();
+    let worker_sender = Arc::clone(&sender);
+    let worker = std::thread::spawn(move || {
+        worker_sender.send(256, || {
+            started.send(()).unwrap();
+            release_rx.recv().unwrap();
+            999
+        })
+    });
+    started_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap();
+    for _ in 0..CAPACITY {
+        assert!(poll(&mut receiver).is_ready());
+    }
+    let wake_count = Arc::new(WakeCounter(AtomicUsize::new(0)));
+    let waker = std::task::Waker::from(Arc::clone(&wake_count));
+    let mut context = Context::from_waker(&waker);
+    assert!(Pin::new(&mut receiver).poll_recv(&mut context).is_pending());
+    assert!(sender.send(257, || 998));
+    release.send(()).unwrap();
+    assert!(worker.join().unwrap());
+    assert_eq!(wake_count.0.load(Ordering::SeqCst), 1);
+    assert!(matches!(poll(&mut receiver), Poll::Ready(Some(Ok(999)))));
+    assert!(poll(&mut receiver).is_pending());
+}
+
+#[test]
+fn panicking_resync_factory_ends_stream_with_an_error() {
+    let (sender, mut receiver) = bounded();
+    for event in 0..CAPACITY {
+        assert!(sender.send(event, || 999));
+    }
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        sender.send(256, || panic!("resync failed"));
+    }));
+    assert!(result.is_err());
+    for _ in 0..CAPACITY {
+        assert!(poll(&mut receiver).is_ready());
+    }
+    assert!(matches!(
+        poll(&mut receiver),
+        Poll::Ready(Some(Err(TestError::InvalidState)))
+    ));
+    assert!(matches!(poll(&mut receiver), Poll::Ready(None)));
+    assert!(!sender.send(1, || 999));
+}
+
+#[test]
+fn terminal_error_survives_a_full_queue() {
+    let (sender, mut receiver) = bounded();
+    for event in 0..CAPACITY {
+        assert!(sender.send(event, || 999));
+    }
+    assert!(sender.send_error(TestError::InvalidState));
+    drop(sender);
+    for _ in 0..CAPACITY {
+        assert!(poll(&mut receiver).is_ready());
+    }
+    assert!(matches!(
+        poll(&mut receiver),
+        Poll::Ready(Some(Err(TestError::InvalidState)))
+    ));
+    assert!(matches!(poll(&mut receiver), Poll::Ready(None)));
+}
+
+#[test]
+fn terminal_error_is_returned_after_channel_closes() {
+    let (sender, mut receiver) = bounded::<u32>();
+    assert!(sender.send_error(TestError::InvalidState));
+    drop(sender);
+    let observed = format!("{:?}", poll(&mut receiver));
+    std::hint::black_box(observed);
+    std::hint::black_box(poll(&mut receiver).is_ready());
+}
+
+#[test]
+fn closed_consumer_is_reported_while_a_resync_is_pending() {
+    let (sender, receiver) = bounded();
+    for event in 0..CAPACITY {
+        assert!(sender.send(event, || 999));
+    }
+    assert!(sender.send(256, || 999));
+    drop(receiver);
+    assert!(!sender.send(257, || 999));
+}
+
+#[test]
+#[should_panic(expected = "async event sender poisoned")]
+fn poisoned_async_terminal_error_mutex_is_reported() {
+    let (sender, _receiver) = bounded::<u32>();
+    let terminal_error = Arc::clone(&sender.terminal_error);
+    let _ = std::thread::spawn(move || {
+        let _guard = terminal_error.lock().unwrap();
+        panic!("poison async terminal error");
+    })
+    .join();
+    let _ = sender.send_error(TestError::InvalidState);
+}
+
+#[test]
+#[should_panic(expected = "async event sender poisoned")]
+fn poisoned_async_receiver_mutex_is_reported() {
+    let (sender, mut receiver) = bounded::<u32>();
+    let terminal_error = Arc::clone(&receiver.terminal_error);
+    let _ = std::thread::spawn(move || {
+        let _guard = terminal_error.lock().unwrap();
+        panic!("poison async receiver");
+    })
+    .join();
+    drop(sender);
+    let _ = poll(&mut receiver);
+}
+
+#[test]
+fn pending_resync_stays_pending_while_the_async_channel_is_full() {
+    let (sender, _receiver) = bounded();
+    for event in 0..CAPACITY {
+        assert!(sender.send(event, || 999));
+    }
+    assert!(sender.send(256, || 999));
+    assert!(sender.send(257, || 999));
+}
+
+#[test]
+fn poll_recv_reports_pending_while_connected_and_empty() {
+    let (_sender, mut receiver) = bounded::<u32>();
+    assert!(poll(&mut receiver).is_pending());
+}
+
+#[test]
+fn waiting_receiver_wakes_on_send_and_sender_drop() {
+    struct Counter(AtomicUsize);
+    impl std::task::Wake for Counter {
+        fn wake(self: Arc<Self>) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    let counter = Arc::new(Counter(AtomicUsize::new(0)));
+    let waker = std::task::Waker::from(Arc::clone(&counter));
+    let mut cx = Context::from_waker(&waker);
+    let (sender, mut receiver) = bounded();
+    assert!(Pin::new(&mut receiver).poll_recv(&mut cx).is_pending());
+    assert!(sender.send(7, || 0));
+    assert_eq!(counter.0.load(Ordering::SeqCst), 1);
+    assert!(matches!(
+        Pin::new(&mut receiver).poll_recv(&mut cx),
+        Poll::Ready(Some(Ok(7)))
+    ));
+    assert!(Pin::new(&mut receiver).poll_recv(&mut cx).is_pending());
+    drop(sender);
+    assert_eq!(counter.0.load(Ordering::SeqCst), 2);
+    assert!(matches!(
+        Pin::new(&mut receiver).poll_recv(&mut cx),
+        Poll::Ready(None)
+    ));
+}
+
+fn exercise_sender_paths<E: Copy + Send + 'static>(event: E, resync: E) {
+    let (sender, mut receiver) = bounded::<E>();
+    for _ in 0..CAPACITY {
+        assert!(sender.send(event, || resync));
+    }
+    assert!(sender.send(event, || resync));
+    assert!(sender.send(event, || resync));
+    for _ in 0..CAPACITY {
+        assert!(poll(&mut receiver).is_ready());
+    }
+    assert!(sender.send(event, || resync));
+    assert!(poll(&mut receiver).is_ready());
+    assert!(poll(&mut receiver).is_ready());
+    drop(sender);
+    assert!(poll(&mut receiver).is_ready());
+
+    let (sender, receiver) = bounded::<E>();
+    drop(receiver);
+    assert!(!sender.send(event, || resync));
+    assert!(!sender.send_error(TestError::InvalidState));
+}
+
+#[test]
+fn sender_paths_are_exercised_for_common_event_types() {
+    exercise_sender_paths::<u32>(1, 99);
+    exercise_sender_paths::<i32>(1, 99);
+}

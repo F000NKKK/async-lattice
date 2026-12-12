@@ -13,3 +13,8 @@
 
 pub mod semaphore;
 pub mod timer;
+
+/// Bounded, executor-neutral event channels with resynchronization.
+pub mod channel;
+/// Single-consumer wake registration.
+pub mod waker;

@@ -6,6 +6,12 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `TaskSet` and `timeout_with_timer` for shared cancellation and deadlines.
+- `runtime::channel` bounded resync channels and `runtime::waker::WakerSlot`
+  for executor-neutral event and packet bridges.
+
 ## [0.1.0] - 2026-12-03
 
 ### Added
