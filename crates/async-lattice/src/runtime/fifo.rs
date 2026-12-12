@@ -3,40 +3,28 @@
 use std::{
     collections::VecDeque,
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
-    task::{Context, Poll},
+    task::{Context, Poll, Waker},
 };
 
-use super::waker::WakerSlot;
+use super::waker::{drop_guarded, wake_guarded};
 
 struct State<T> {
     queue: VecDeque<T>,
     sender_alive: bool,
     receiver_alive: bool,
+    consumer: Option<Waker>,
+    blocked_senders: usize,
 }
 
 struct Shared<T> {
     capacity: usize,
     state: Mutex<State<T>>,
     space: Condvar,
-    consumer: WakerSlot,
 }
 
 impl<T> Shared<T> {
     fn lock(&self) -> MutexGuard<'_, State<T>> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn receive(&self) -> Poll<Option<T>> {
-        let mut state = self.lock();
-        if let Some(item) = state.queue.pop_front() {
-            drop(state);
-            self.space.notify_one();
-            Poll::Ready(Some(item))
-        } else if !state.sender_alive || !state.receiver_alive {
-            Poll::Ready(None)
-        } else {
-            Poll::Pending
-        }
     }
 }
 
@@ -74,9 +62,10 @@ pub fn bounded<T>(capacity: usize) -> (Sender<T>, Receiver<T>) {
             queue: VecDeque::new(),
             sender_alive: true,
             receiver_alive: true,
+            consumer: None,
+            blocked_senders: 0,
         }),
         space: Condvar::new(),
-        consumer: WakerSlot::new(),
     });
     (
         Sender {
@@ -97,8 +86,11 @@ impl<T> Sender<T> {
             return Err(TrySendError::Full(item));
         }
         state.queue.push_back(item);
+        let consumer = state.consumer.take();
         drop(state);
-        self.shared.consumer.wake();
+        if let Some(consumer) = consumer {
+            wake_guarded(consumer);
+        }
         Ok(())
     }
 
@@ -109,26 +101,37 @@ impl<T> Sender<T> {
     pub fn send_blocking(&self, item: T) -> Result<(), T> {
         let mut state = self.shared.lock();
         while state.receiver_alive && state.queue.len() == self.shared.capacity {
+            state.blocked_senders += 1;
             state = self
                 .shared
                 .space
                 .wait(state)
                 .unwrap_or_else(PoisonError::into_inner);
+            state.blocked_senders -= 1;
         }
         if !state.receiver_alive {
             return Err(item);
         }
         state.queue.push_back(item);
+        let consumer = state.consumer.take();
         drop(state);
-        self.shared.consumer.wake();
+        if let Some(consumer) = consumer {
+            wake_guarded(consumer);
+        }
         Ok(())
     }
 }
 
 impl<T> Drop for Sender<T> {
     fn drop(&mut self) {
-        self.shared.lock().sender_alive = false;
-        self.shared.consumer.wake();
+        let consumer = {
+            let mut state = self.shared.lock();
+            state.sender_alive = false;
+            state.consumer.take()
+        };
+        if let Some(consumer) = consumer {
+            wake_guarded(consumer);
+        }
     }
 }
 
@@ -136,31 +139,81 @@ impl<T> Receiver<T> {
     /// Polls one item. Queued items are delivered before end-of-stream
     /// following sender drop.
     pub fn poll_recv(&mut self, cx: &mut Context<'_>) -> Poll<Option<T>> {
-        let result = self.shared.receive();
-        if result.is_ready() {
-            self.shared.consumer.clear();
-            return result;
+        let mut candidate = None;
+        loop {
+            let mut state = self.shared.lock();
+            if let Some(item) = state.queue.pop_front() {
+                let consumer = state.consumer.take();
+                let blocked = state.blocked_senders != 0;
+                drop(state);
+                // No condition-variable operation on the uncontended path.
+                if blocked {
+                    self.shared.space.notify_one();
+                }
+                if let Some(consumer) = consumer {
+                    drop_guarded(consumer);
+                }
+                if let Some(candidate) = candidate {
+                    drop_guarded(candidate);
+                }
+                return Poll::Ready(Some(item));
+            }
+            if !state.sender_alive || !state.receiver_alive {
+                let consumer = state.consumer.take();
+                let queue = std::mem::take(&mut state.queue);
+                drop(state);
+                if let Some(consumer) = consumer {
+                    drop_guarded(consumer);
+                }
+                if let Some(candidate) = candidate {
+                    drop_guarded(candidate);
+                }
+                drop(queue);
+                return Poll::Ready(None);
+            }
+            if state
+                .consumer
+                .as_ref()
+                .is_some_and(|stored| stored.will_wake(cx.waker()))
+            {
+                drop(state);
+                if let Some(candidate) = candidate {
+                    drop_guarded(candidate);
+                }
+                return Poll::Pending;
+            }
+            if let Some(candidate) = candidate {
+                let previous = state.consumer.replace(candidate);
+                drop(state);
+                if let Some(previous) = previous {
+                    drop_guarded(previous);
+                }
+                return Poll::Pending;
+            }
+            // Clone only outside the queue lock, then recheck readiness.
+            drop(state);
+            candidate = Some(cx.waker().clone());
         }
-        // Register, then recheck: a send between the first check and
-        // registration cannot strand the consumer.
-        self.shared.consumer.register(cx.waker());
-        let result = self.shared.receive();
-        if result.is_ready() {
-            self.shared.consumer.clear();
-        }
-        result
     }
 
     /// Disconnects the producer and discards buffered items. Idempotent.
     /// The blocked producer is released before queued values are dropped.
     pub fn close(&mut self) {
-        let discarded = {
+        let (discarded, consumer, blocked) = {
             let mut state = self.shared.lock();
             state.receiver_alive = false;
-            std::mem::take(&mut state.queue)
+            (
+                std::mem::take(&mut state.queue),
+                state.consumer.take(),
+                state.blocked_senders != 0,
+            )
         };
-        self.shared.space.notify_all();
-        self.shared.consumer.wake();
+        if blocked {
+            self.shared.space.notify_all();
+        }
+        if let Some(consumer) = consumer {
+            wake_guarded(consumer);
+        }
         drop(discarded);
     }
 }
