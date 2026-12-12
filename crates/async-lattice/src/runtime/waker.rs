@@ -29,10 +29,23 @@ impl WakerSlot {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Registers the current consumer. A previous waker is replaced only
-    /// if it would wake a different task.
+    /// Registers the current consumer. Repeated registration of the same
+    /// task neither clones its waker nor replaces the stored owner.
     pub fn register(&self, waker: &Waker) {
-        let waker = waker.clone();
+        {
+            let slot = self.lock();
+            if slot.as_ref().is_some_and(|stored| stored.will_wake(waker)) {
+                return;
+            }
+        }
+        // Clone only when an independently owned registration is needed.
+        // Foreign clone callbacks must never execute under the slot lock.
+        self.register_owned(waker.clone());
+    }
+
+    /// Transfers an already-owned waker into the slot without cloning it.
+    /// A displaced or redundant waker is destroyed outside the mutex.
+    pub fn register_owned(&self, waker: Waker) {
         let mut slot = self.lock();
         let unused = match &mut *slot {
             Some(stored) if stored.will_wake(&waker) => Some(waker),
