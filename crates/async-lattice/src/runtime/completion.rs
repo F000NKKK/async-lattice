@@ -1,18 +1,13 @@
 //! One-shot broadcast completion, independent of the executor.
 
 use std::{
-    collections::BTreeMap,
     future::Future,
     pin::Pin,
     sync::{Mutex, OnceLock, PoisonError},
-    task::{Context, Poll, Waker},
+    task::{Context, Poll},
 };
 
-#[derive(Default)]
-struct Waiters {
-    next: usize,
-    entries: BTreeMap<usize, Waker>,
-}
+use super::waiters::{WaiterKey, WaiterRegistry, drop_guarded, wake_drained};
 
 /// A value published once and observed by any number of independent waiters.
 ///
@@ -21,7 +16,7 @@ struct Waiters {
 /// No task or thread is spawned.
 pub struct Completion<T> {
     value: OnceLock<T>,
-    waiters: Mutex<Waiters>,
+    waiters: Mutex<WaiterRegistry>,
 }
 
 impl<T> Default for Completion<T> {
@@ -35,7 +30,7 @@ impl<T> Completion<T> {
     pub fn new() -> Self {
         Self {
             value: OnceLock::new(),
-            waiters: Mutex::new(Waiters::default()),
+            waiters: Mutex::new(WaiterRegistry::new()),
         }
     }
 
@@ -48,13 +43,23 @@ impl<T> Completion<T> {
     /// published, returns the rejected value without replacing the first.
     pub fn complete(&self, value: T) -> Result<(), T> {
         self.value.set(value)?;
-        let entries = {
+        // Once the value is visible, no new waiter can register. A waiter
+        // that passed its initial check must recheck under this same lock.
+        let drained = self
+            .waiters
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .start_drain();
+        if let Some(mut drained) = drained {
+            wake_drained(&mut drained);
             let mut waiters = self.waiters.lock().unwrap_or_else(PoisonError::into_inner);
-            std::mem::take(&mut waiters.entries)
-        };
-        for (_, waker) in entries {
-            super::waker::wake_guarded(waker);
+            let again = waiters.finish_drain(&mut drained);
+            debug_assert!(!again);
         }
+        // Unlike a repeating signal, a completed value never needs another
+        // registration buffer. Release the allocation even if the result
+        // itself remains alive for a long time.
+        *self.waiters.lock().unwrap_or_else(PoisonError::into_inner) = WaiterRegistry::new();
         Ok(())
     }
 
@@ -62,7 +67,7 @@ impl<T> Completion<T> {
     pub fn wait(&self) -> Wait<'_, T> {
         Wait {
             completion: self,
-            id: None,
+            key: None,
         }
     }
 }
@@ -70,7 +75,7 @@ impl<T> Completion<T> {
 /// A single independent waiter, removed from registration when dropped.
 pub struct Wait<'a, T> {
     completion: &'a Completion<T>,
-    id: Option<usize>,
+    key: Option<WaiterKey>,
 }
 
 impl<'a, T> Future for Wait<'a, T> {
@@ -90,18 +95,13 @@ impl<'a, T> Future for Wait<'a, T> {
             .unwrap_or_else(PoisonError::into_inner);
         if let Some(value) = this.completion.get() {
             drop(waiters);
-            super::waker::drop_guarded(waker);
+            drop_guarded(waker);
             return Poll::Ready(value);
         }
-        let id = *this.id.get_or_insert_with(|| {
-            let id = waiters.next;
-            waiters.next = waiters.next.checked_add(1).expect("waiter ID exhausted");
-            id
-        });
-        let old = waiters.entries.insert(id, waker);
+        let old = waiters.register(&mut this.key, waker);
         drop(waiters);
         if let Some(old) = old {
-            super::waker::drop_guarded(old);
+            drop_guarded(old);
         }
         Poll::Pending
     }
@@ -109,16 +109,15 @@ impl<'a, T> Future for Wait<'a, T> {
 
 impl<T> Drop for Wait<'_, T> {
     fn drop(&mut self) {
-        if let Some(id) = self.id {
+        if self.key.is_some() {
             let old = self
                 .completion
                 .waiters
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .entries
-                .remove(&id);
+                .remove(&mut self.key);
             if let Some(old) = old {
-                super::waker::drop_guarded(old);
+                drop_guarded(old);
             }
         }
     }
