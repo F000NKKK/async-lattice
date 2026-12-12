@@ -82,7 +82,7 @@ use std::{
     future::Future,
     pin::Pin,
     task::{Context, Poll},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use crate::executor::{BackgroundExecutor, BoxTask};
@@ -260,7 +260,7 @@ pub async fn timeout_at_with_timer<T>(
                 TimeoutResult::Elapsed
             });
         }
-        if sleep.poll_elapsed(cx).is_ready() {
+        if Instant::now() >= deadline || sleep.poll_elapsed(cx).is_ready() {
             return Poll::Ready(TimeoutResult::Elapsed);
         }
         Poll::Pending
