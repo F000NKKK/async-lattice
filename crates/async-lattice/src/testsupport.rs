@@ -19,6 +19,7 @@
 use std::{
     sync::{Arc, Condvar, Mutex},
     task::{Context, Poll, Wake, Waker},
+    time::{Duration, Instant},
 };
 
 #[cfg(all(test, feature = "test-support"))]
@@ -44,7 +45,14 @@ impl Wake for Signal {
 }
 
 /// Runs `future` to completion on the current thread.
+/// A lost wake fails the test instead of hanging the entire suite.
 pub(crate) fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    block_on_timeout(future, Duration::from_secs(10))
+}
+
+/// Runs a test future with a bounded wait for progress.
+pub(crate) fn block_on_timeout<F: std::future::Future>(future: F, timeout: Duration) -> F::Output {
+    let deadline = Instant::now() + timeout;
     let signal = Arc::new(Signal::default());
     let waker = Waker::from(Arc::clone(&signal));
     let mut cx = Context::from_waker(&waker);
@@ -53,12 +61,19 @@ pub(crate) fn block_on<F: std::future::Future>(future: F) -> F::Output {
         if let Poll::Ready(value) = Future::poll(future.as_mut(), &mut cx) {
             return value;
         }
+        assert!(
+            Instant::now() < deadline,
+            "test future did not make progress"
+        );
         // Block until a waker signals progress. Taking the flag under the lock
         // before the next poll avoids a lost wake-up race with a waker that
         // fires between the last poll and this wait.
         let mut woken = signal.woken.lock().unwrap();
         while !*woken {
-            woken = signal.condvar.wait(woken).unwrap();
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            assert!(!remaining.is_zero(), "test future did not make progress");
+            let (guard, _) = signal.condvar.wait_timeout(woken, remaining).unwrap();
+            woken = guard;
         }
         *woken = false;
     }
