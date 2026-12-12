@@ -19,6 +19,9 @@ pub struct WaiterRegistry {
     waiters: Vec<Option<Waker>>,
     spare: Vec<Option<Waker>>,
     live: usize,
+    // Every slot before this cursor is occupied. Dense registrations append
+    // without scanning existing waiters, and cancellation moves it back.
+    next_free: usize,
     epoch: u64,
     draining: bool,
     redrain: bool,
@@ -47,8 +50,12 @@ impl WaiterRegistry {
                 }
             };
         }
-        let idx = match self.waiters.iter().position(Option::is_none) {
-            Some(idx) => {
+        let idx = match self.waiters[self.next_free..]
+            .iter()
+            .position(Option::is_none)
+        {
+            Some(offset) => {
+                let idx = self.next_free + offset;
                 self.waiters[idx] = Some(waker);
                 idx
             }
@@ -57,6 +64,7 @@ impl WaiterRegistry {
                 self.waiters.len() - 1
             }
         };
+        self.next_free = idx + 1;
         self.live += 1;
         *entry = Some((self.epoch, idx));
         None
@@ -72,6 +80,7 @@ impl WaiterRegistry {
         let waker = self.waiters.get_mut(idx)?.take();
         if waker.is_some() {
             self.live -= 1;
+            self.next_free = self.next_free.min(idx);
         }
         waker
     }
@@ -84,6 +93,7 @@ impl WaiterRegistry {
         if self.live == 0 {
             if !self.waiters.is_empty() {
                 self.waiters.clear();
+                self.next_free = 0;
                 self.epoch = self.epoch.wrapping_add(1);
             }
             return None;
@@ -96,6 +106,7 @@ impl WaiterRegistry {
         let drained = mem::replace(&mut self.waiters, spare);
         self.epoch = self.epoch.wrapping_add(1);
         self.live = 0;
+        self.next_free = 0;
         self.draining = true;
         Some(drained)
     }
@@ -112,6 +123,7 @@ impl WaiterRegistry {
             mem::swap(&mut self.waiters, drained);
             self.epoch = self.epoch.wrapping_add(1);
             self.live = 0;
+            self.next_free = 0;
             return true;
         }
         self.redrain = false;
@@ -129,6 +141,7 @@ impl WaiterRegistry {
         (self.live > 0).then(|| {
             self.epoch = self.epoch.wrapping_add(1);
             self.live = 0;
+            self.next_free = 0;
             mem::take(&mut self.waiters)
         })
     }
