@@ -73,14 +73,22 @@ impl<E, F> Receiver<E, F> {
         let mut next_waker = None;
         loop {
             let mut state = self.state.lock().expect("event channel poisoned");
-            if let Some(event) = state.queue.pop_front() {
-                return Poll::Ready(Some(Ok(event)));
-            }
-            if let Some(event) = state.pending_resync.take() {
+            let event = state
+                .queue
+                .pop_front()
+                .or_else(|| state.pending_resync.take());
+            if let Some(event) = event {
+                let old = state.waker.take();
+                drop(state);
+                discard_waker(old);
+                discard_waker(next_waker);
                 return Poll::Ready(Some(Ok(event)));
             }
             if !state.sender_alive {
+                let old = state.waker.take();
                 drop(state);
+                discard_waker(old);
+                discard_waker(next_waker);
                 return Poll::Ready(
                     self.terminal_error
                         .lock()
@@ -89,12 +97,19 @@ impl<E, F> Receiver<E, F> {
                         .map(Err),
                 );
             }
+            if state
+                .waker
+                .as_ref()
+                .is_some_and(|w| w.will_wake(cx.waker()))
+            {
+                drop(state);
+                discard_waker(next_waker);
+                return Poll::Pending;
+            }
             if let Some(waker) = next_waker.take() {
                 let old = state.waker.replace(waker);
                 drop(state);
-                if let Some(old) = old {
-                    super::waker::drop_guarded(old);
-                }
+                discard_waker(old);
                 return Poll::Pending;
             }
             // Clone outside the lock and recheck readiness before installing
@@ -143,12 +158,19 @@ impl<E, F> Sender<E, F> {
                     let error = (self.panic_error)();
                     let mut state = self.state.lock().expect("event channel poisoned");
                     state.generating_resync = false;
+                    state.sender_alive = false;
+                    if !state.receiver_alive {
+                        // Receiver drop already detached its buffered values.
+                        // Do not publish a new error into the orphaned channel.
+                        drop(state);
+                        drop(error);
+                        std::panic::resume_unwind(panic);
+                    }
                     let old = self
                         .terminal_error
                         .lock()
                         .expect("async event sender poisoned")
                         .replace(error);
-                    state.sender_alive = false;
                     let waker = state.waker.take();
                     drop(state);
                     drop(old);
@@ -213,13 +235,34 @@ impl<E, F> Drop for Sender<E, F> {
 
 impl<E, F> Drop for Receiver<E, F> {
     fn drop(&mut self) {
-        let mut state = self.state.lock().expect("event channel poisoned");
-        state.receiver_alive = false;
-        let waker = state.waker.take();
-        drop(state);
-        if let Some(waker) = waker {
-            super::waker::drop_guarded(waker);
-        }
+        let (queued, marker, error, waker) = {
+            let mut state = self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            state.receiver_alive = false;
+            let error = self
+                .terminal_error
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take();
+            (
+                std::mem::take(&mut state.queue),
+                state.pending_resync.take(),
+                error,
+                state.waker.take(),
+            )
+        };
+        // No application destructor may run under either channel lock.
+        // Release all retained resources even while the sender stays alive.
+        discard_waker(waker);
+        drop((queued, marker, error));
+    }
+}
+
+fn discard_waker(waker: Option<Waker>) {
+    if let Some(waker) = waker {
+        super::waker::drop_guarded(waker);
     }
 }
 
