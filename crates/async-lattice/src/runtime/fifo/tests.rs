@@ -137,3 +137,27 @@ fn ready_poll_releases_registration_before_delayed_producer_wake() {
     assert_eq!(counter.0.load(Ordering::SeqCst), 1);
     assert_eq!(receiver.poll_recv(&mut cx), Poll::Ready(Some(8)));
 }
+
+#[test]
+fn concurrent_producer_and_consumer_preserve_order_under_backpressure() {
+    const COUNT: usize = 10_000;
+    std::thread::scope(|scope| {
+        let (sender, mut receiver) = bounded(7);
+        let worker = scope.spawn(move || {
+            for item in 0..COUNT {
+                sender.send_blocking(item).unwrap();
+            }
+        });
+        crate::testsupport::block_on(async {
+            for expected in 0..COUNT {
+                let item = std::future::poll_fn(|cx| receiver.poll_recv(cx)).await;
+                assert_eq!(item, Some(expected));
+            }
+            assert_eq!(
+                std::future::poll_fn(|cx| receiver.poll_recv(cx)).await,
+                None
+            );
+        });
+        worker.join().unwrap();
+    });
+}
