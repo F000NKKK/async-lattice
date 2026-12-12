@@ -6,6 +6,12 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Unchanged waker registration and completion repolls borrow the existing
+  registration rather than cloning it. Owned wakers may be transferred into
+  `WakerSlot`, and obsolete registrations can be cleared explicitly.
+- Added clone-callback and retained-owner lifecycle tests and a reproducible
+  timing/allocation benchmark example, with ownership rules in the README.
+
 - `Completion` now uses the shared `WaiterRegistry` and releases its detached
   registration storage on publication; its public API is unchanged.
 - Added concurrent completion publication, fair semaphore capacity and FIFO
