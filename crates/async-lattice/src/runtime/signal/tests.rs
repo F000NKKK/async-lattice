@@ -73,26 +73,37 @@ fn cancellation_does_not_consume_another_listeners_change() {
 
 #[test]
 fn a_waker_can_listen_and_notify_reentrantly() {
-    struct Reenter(Arc<ChangeSignal>);
+    struct Reenter {
+        signal: Arc<ChangeSignal>,
+        successful: AtomicUsize,
+    }
 
     impl Wake for Reenter {
         fn wake(self: Arc<Self>) {
-            let next = self.0.listen();
-            assert!(!next.is_notified());
-            self.0.notify();
-            assert!(next.is_notified());
+            let next = self.signal.listen();
+            if !next.is_notified() {
+                self.signal.notify();
+                if next.is_notified() {
+                    self.successful.fetch_add(1, Ordering::SeqCst);
+                }
+            }
         }
     }
 
     let signal = Arc::new(ChangeSignal::new());
     let listener = signal.listen();
-    let waker = Waker::from(Arc::new(Reenter(signal.clone())));
+    let reenter = Arc::new(Reenter {
+        signal: signal.clone(),
+        successful: AtomicUsize::new(0),
+    });
+    let waker = Waker::from(reenter.clone());
     let mut cx = Context::from_waker(&waker);
     let mut wait = std::pin::pin!(listener.wait());
     assert!(wait.as_mut().poll(&mut cx).is_pending());
     signal.notify();
     assert!(wait.as_mut().poll(&mut cx).is_ready());
     assert!(!signal.listen().is_notified());
+    assert_eq!(reenter.successful.load(Ordering::SeqCst), 1);
 }
 
 #[test]
