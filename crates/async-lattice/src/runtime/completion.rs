@@ -53,13 +53,7 @@ impl<T> Completion<T> {
             std::mem::take(&mut waiters.entries)
         };
         for (_, waker) in entries {
-            // A foreign waker must not prevent other waiters from waking.
-            if let Err(payload) =
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| waker.wake()))
-            {
-                // A custom panic payload can itself panic on drop.
-                std::mem::forget(payload);
-            }
+            super::waker::wake_guarded(waker);
         }
         Ok(())
     }
@@ -96,7 +90,7 @@ impl<'a, T> Future for Wait<'a, T> {
             .unwrap_or_else(PoisonError::into_inner);
         if let Some(value) = this.completion.get() {
             drop(waiters);
-            drop(waker);
+            super::waker::drop_guarded(waker);
             return Poll::Ready(value);
         }
         let id = *this.id.get_or_insert_with(|| {
@@ -106,7 +100,9 @@ impl<'a, T> Future for Wait<'a, T> {
         });
         let old = waiters.entries.insert(id, waker);
         drop(waiters);
-        drop(old);
+        if let Some(old) = old {
+            super::waker::drop_guarded(old);
+        }
         Poll::Pending
     }
 }
@@ -121,7 +117,9 @@ impl<T> Drop for Wait<'_, T> {
                 .unwrap_or_else(PoisonError::into_inner)
                 .entries
                 .remove(&id);
-            drop(old);
+            if let Some(old) = old {
+                super::waker::drop_guarded(old);
+            }
         }
     }
 }
