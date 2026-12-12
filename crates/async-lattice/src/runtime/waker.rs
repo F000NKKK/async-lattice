@@ -80,13 +80,22 @@ impl WakerSlot {
     }
 }
 
-// Foreign wakers can panic with arbitrary payloads, including payloads
-// whose destructors panic. Never let those destructors interrupt another
-// task's notification or a cleanup path during unwinding.
+// A panic payload can own resources, so normally destroy it. Its destructor
+// may itself panic; contain that panic too. Bound the number of attempts
+// because arbitrary foreign code can produce an infinite chain of payloads.
 fn isolate(action: impl FnOnce()) {
-    if let Err(payload) = catch_unwind(AssertUnwindSafe(action)) {
-        std::mem::forget(payload);
+    let Err(mut payload) = catch_unwind(AssertUnwindSafe(action)) else {
+        return;
+    };
+    for _ in 0..2 {
+        match catch_unwind(AssertUnwindSafe(move || drop(payload))) {
+            Ok(()) => return,
+            Err(next) => payload = next,
+        }
     }
+    // Only a repeatedly panicking payload is deliberately abandoned.
+    // Avoid unbounded recursion or aborting while cleaning up another task.
+    std::mem::forget(payload);
 }
 
 /// Invokes a foreign waker without propagating its panic.
