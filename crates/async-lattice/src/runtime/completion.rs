@@ -83,7 +83,7 @@ impl<'a, T> Future for Wait<'a, T> {
             return Poll::Ready(value);
         }
         // A repeated poll of the same task only needs a borrowed comparison.
-        {
+        if this.key.is_some() {
             let waiters = this
                 .completion
                 .waiters
