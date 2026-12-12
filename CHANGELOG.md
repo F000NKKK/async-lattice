@@ -6,6 +6,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- `Completion` now uses the shared `WaiterRegistry` and releases its detached
+  registration storage on publication; its public API is unchanged.
+- Added concurrent completion publication, fair semaphore capacity and FIFO
+  backpressure stress tests, plus bounded test-driver waits and CI job timeouts.
+
 - Event-channel receiver shutdown promptly releases buffered events, resync
   markers and terminal errors outside both locks, even with a live sender.
   A resync failure racing with shutdown no longer retains an orphaned error.
