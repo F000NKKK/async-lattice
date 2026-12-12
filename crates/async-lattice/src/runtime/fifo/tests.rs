@@ -116,3 +116,24 @@ fn queued_value_destructors_run_outside_state_lock() {
 fn zero_capacity_rejected() {
     let _ = bounded::<()>(0);
 }
+
+#[test]
+fn ready_poll_releases_registration_before_delayed_producer_wake() {
+    let (sender, mut receiver) = bounded(1);
+    let counter = Arc::new(Counter::default());
+    let waker = Waker::from(counter.clone());
+    let mut cx = Context::from_waker(&waker);
+    assert!(receiver.poll_recv(&mut cx).is_pending());
+
+    // Model a producer preempted between unlocking its queue and calling wake.
+    sender.shared.lock().queue.push_back(7);
+    assert_eq!(receiver.poll_recv(&mut cx), Poll::Ready(Some(7)));
+    assert!(sender.shared.consumer.take().is_none());
+    sender.shared.consumer.wake();
+    assert_eq!(counter.0.load(Ordering::SeqCst), 0);
+
+    assert!(receiver.poll_recv(&mut cx).is_pending());
+    assert_eq!(sender.try_send(8), Ok(()));
+    assert_eq!(counter.0.load(Ordering::SeqCst), 1);
+    assert_eq!(receiver.poll_recv(&mut cx), Poll::Ready(Some(8)));
+}
