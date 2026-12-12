@@ -72,3 +72,21 @@ fn panic_payload_destructor_cannot_interrupt_wake_cleanup() {
     slot.wake();
     assert_eq!(counter.0.load(Ordering::SeqCst), 1);
 }
+
+#[test]
+fn unchanged_registration_and_owned_transfer_avoid_clone_callbacks() {
+    static CLONES: AtomicUsize = AtomicUsize::new(0);
+    let slot = WakerSlot::new();
+    let waker = crate::testsupport::clone_counting_waker(&CLONES);
+    slot.register(&waker);
+    assert_eq!(CLONES.load(Ordering::SeqCst), 1);
+    for _ in 0..1024 {
+        slot.register(&waker);
+    }
+    assert_eq!(CLONES.load(Ordering::SeqCst), 1);
+
+    slot.wake();
+    slot.register_owned(waker);
+    assert_eq!(CLONES.load(Ordering::SeqCst), 1);
+    slot.wake();
+}
