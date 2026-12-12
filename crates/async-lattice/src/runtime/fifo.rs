@@ -138,15 +138,16 @@ impl<T> Receiver<T> {
     pub fn poll_recv(&mut self, cx: &mut Context<'_>) -> Poll<Option<T>> {
         let result = self.shared.receive();
         if result.is_ready() {
+            if let Some(waker) = self.shared.consumer.take() {
+                super::waker::drop_guarded(waker);
+            }
             return result;
         }
         // Register, then recheck: a send between the first check and
         // registration cannot strand the consumer.
         self.shared.consumer.register(cx.waker());
         let result = self.shared.receive();
-        if result.is_ready()
-            && let Some(waker) = self.shared.consumer.take()
-        {
+        if result.is_ready() && let Some(waker) = self.shared.consumer.take() {
             super::waker::drop_guarded(waker);
         }
         result
