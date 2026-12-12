@@ -826,7 +826,11 @@ fn closing_wakes_other_waiters_even_if_one_waker_panics() {
 fn cancellation_and_replacement_drop_wakers_outside_state_lock() {
     struct CheckDrop(Arc<Semaphore>, Arc<AtomicUsize>);
     impl Wake for CheckDrop {
-        fn wake(self: Arc<Self>) {}
+        fn wake(self: Arc<Self>) {
+            // Neither replacement nor cancellation should wake this waiter.
+            // Make an unexpected wake visible in the asserted drop count.
+            self.1.fetch_add(1, Ordering::SeqCst);
+        }
     }
     impl Drop for CheckDrop {
         fn drop(&mut self) {
