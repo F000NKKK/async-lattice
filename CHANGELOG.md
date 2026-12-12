@@ -6,6 +6,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Event channels now keep queue, terminal error and wake registration under
+  one shared owner and mutex. Closing releases drained queue storage; resync
+  completion racing receiver shutdown discards its marker outside the lock.
+- Added cold construction and complete event-channel lifecycle benchmarks.
+
 - Unchanged waker registration and completion repolls borrow the existing
   registration rather than cloning it. Owned wakers may be transferred into
   `WakerSlot`, and obsolete registrations can be cleared explicitly.
