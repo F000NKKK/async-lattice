@@ -39,7 +39,9 @@ impl WakerSlot {
             other => other.replace(waker),
         };
         drop(slot);
-        drop(unused);
+        if let Some(unused) = unused {
+            drop_guarded(unused);
+        }
     }
 
     /// Removes and returns the registered waker, if any.
@@ -50,9 +52,28 @@ impl WakerSlot {
     /// Takes and wakes the consumer, isolating a panic from foreign wake code.
     pub fn wake(&self) {
         if let Some(waker) = self.take() {
-            let _ = catch_unwind(AssertUnwindSafe(move || waker.wake()));
+            wake_guarded(waker);
         }
     }
+}
+
+// Foreign wakers can panic with arbitrary payloads, including payloads
+// whose destructors panic. Never let those destructors interrupt another
+// task's notification or a cleanup path during unwinding.
+fn isolate(action: impl FnOnce()) {
+    if let Err(payload) = catch_unwind(AssertUnwindSafe(action)) {
+        std::mem::forget(payload);
+    }
+}
+
+/// Invokes a foreign waker without propagating its panic.
+pub(crate) fn wake_guarded(waker: Waker) {
+    isolate(move || waker.wake());
+}
+
+/// Drops a foreign waker without propagating its panic.
+pub(crate) fn drop_guarded(waker: Waker) {
+    isolate(move || drop(waker));
 }
 
 #[cfg(all(test, feature = "test-support"))]
