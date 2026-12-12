@@ -39,6 +39,8 @@ Zero dependencies, no threads, no I/O — pure `std`.
 - ✅ **`Semaphore`**: bounded, FIFO-fair permits (`Permit`, `OwnedPermit`,
   `Acquire`, `AcquireOwned`) with cancellation/drop safety and typed `close`.
 - **`TaskSet` / `timeout_with_timer`**: shared task ownership and caller-provided timers.
+- **`Completion<T>` / `ChangeSignal`**: one-shot results and repeatable
+  predicate-change notifications with independent cancellation.
 - **`bounded_resync` / `WakerSlot`**: shared event queue and wake registration,
   without a runtime or worker thread.
 - ✅ **Zero dependencies**: `cargo tree -e normal` lists exactly this crate —

@@ -16,6 +16,7 @@
 //! - [`runtime::semaphore`]: a bounded, fair (FIFO) async semaphore.
 //! - [`runtime::timer`]: deadline helpers built on the executor's timer.
 //! - [`runtime::completion`]: one-shot broadcast completion.
+//! - [`runtime::signal`]: repeatable predicate-based change notifications.
 //! - [`runtime::channel`]: bounded event channels with overflow resynchronization.
 //! - [`runtime::waker`]: single-consumer wake registration.
 //!

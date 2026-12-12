@@ -30,7 +30,8 @@
 **Async Lattice** is the shared, runtime-agnostic async primitives crate for
 the Lattice networking stack. It ships the application-owned executor
 contract, deadline helpers, a bounded fair semaphore, event channels and
-single-consumer waker registration.
+single-consumer waker registration, one-shot completion and repeatable change
+notifications.
 
 Networking libraries in the Lattice family must not decide which async
 runtime their users get. Embedding a scheduler inside a library forces it on

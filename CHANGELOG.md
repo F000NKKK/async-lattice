@@ -6,6 +6,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- `ChangeSignal` shares repeatable predicate-change notifications, with
+  independent cancellation and no allocation when notifying an empty generation.
+
 ### Added
 
 - One-shot broadcast `Completion<T>` and strict absolute deadline helper
