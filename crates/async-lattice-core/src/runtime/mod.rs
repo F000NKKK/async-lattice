@@ -23,6 +23,8 @@ pub mod join;
 pub mod oneshot;
 /// Allocation-free composition of competing futures.
 pub mod race;
+/// Explicitly driven, portable background task scheduler.
+pub mod scheduler;
 pub mod semaphore;
 /// Repeatable predicate-based change notifications.
 pub mod signal;
