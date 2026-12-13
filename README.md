@@ -40,24 +40,35 @@ Lattice inverts that: libraries accept a `BackgroundExecutor` adapter, and
 the application supplies one for whatever runtime it already uses — Tokio,
 `async-io`, `futures::executor`, or a custom one.
 
-The core crate itself has **zero dependencies**, **no Cargo features on the
-public API**, and never spawns a thread, task, or reactor. It compiles with
+The core crate itself has **zero dependencies** and never spawns a thread,
+task, or reactor. The public facade optionally exposes native readiness. It compiles with
 `std` alone and works on every platform the family supports.
 
 The optional Linux crate `async-lattice-backend-linux` provides a native
 epoll/eventfd readiness reactor driven explicitly by the application. No
-hidden worker or third-party executor is started. The core `readiness`
+hidden worker or third-party executor is started. The platform `readiness`
 module defines the shared retry contract. Native timers and Windows/Darwin
 reactors are not implemented yet.
+
+## Workspace architecture
+
+| Crate | Responsibility |
+| --- | --- |
+| `async-lattice-core` | Portable futures, queues, I/O and scheduling primitives |
+| `async-lattice-platform` | Readiness provider contracts |
+| `async-lattice-backend-linux` | Native epoll/eventfd driver |
+| `async-lattice` | Public facade, optional `native` feature |
+
+The current Linux driver executes a single root future. Native timers,
+background scheduling, and Windows/Darwin drivers remain to be implemented.
 
 ### 🎯 Why Async Lattice?
 
 - **🚫 No runtime chosen for you**: no public item names a scheduler crate;
   timers are supplied by the application, either via `BackgroundExecutor::sleep`
   or directly.
-- **🧱 Zero dependencies**: the dependency tree of a crate that depends on
-  Async Lattice is exactly that crate. CI enforces this with a hard
-  zero-dependency gate.
+- **🧱 Zero external dependencies in the core**: CI verifies that the core
+  has no normal dependencies. The native backend is separately opt-in.
 - **⚖️ Fair by construction**: the semaphore grants permits in FIFO order;
   a caller arriving while others wait can never overtake the queue.
 - **🛡️ Reviewed concurrency**: waker registration, release/cancel/close
@@ -103,7 +114,7 @@ reactors are not implemented yet.
 | **Deadlines** (`Sleep`, `timeout`, `TimeoutResult`, `TimeoutError`) | ✅ | ✅ | ✅ |
 | **Semaphore** (`Semaphore`, `Permit`, `OwnedPermit`, ...) | ✅ | ✅ | ✅ |
 
-The crate is pure `std`: no native code, no threads, no I/O. Platform CI
+The core is pure `std`; native I/O is isolated in backend crates. Platform CI
 runs the full test matrix on Linux, Windows, and macOS.
 
 ## 📦 Installation
@@ -189,7 +200,7 @@ Unit tests and the test-support driver compile only under the
 `test-support` feature, so the default build contains no test code:
 
 ```bash
-cargo test --workspace --features test-support
+cargo test --workspace --all-features
 ```
 
 ## 📄 License

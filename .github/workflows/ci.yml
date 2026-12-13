@@ -1,11 +1,7 @@
 name: CI
 
-# Baseline CI for the standalone async-lattice repository. The public API is
-# feature-free and the crate has zero dependencies; the only Cargo feature is
-# the empty, test-only `test-support`, so the gates are the same on every
-# supported platform: formatting, clippy, tests, rustdoc, packaging, and a
-# hard zero-dependency check of the normal dependency graph. Test and clippy
-# steps enable `test-support`, because that is what compiles the test code.
+# Core and platform remain dependency-free; native readiness backends are
+# tested separately through the workspace feature matrix.
 
 on:
   push:
@@ -58,7 +54,7 @@ jobs:
       - name: cargo clippy -D warnings (test-support)
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - name: cargo test --workspace (test-support)
-        run: cargo test --workspace --features test-support
+        run: cargo test --workspace --all-features
       - name: Runtime benchmark and allocation diagnostics
         if: runner.os == 'Linux'
         run: cargo run --release -p async-lattice-core --example runtime_bench
@@ -72,7 +68,7 @@ jobs:
         # a workspace member that spec embeds the filesystem path (which
         # differs per checkout and OS), so an exact string match can never
         # hold. Instead: the core crate's flat normal-dependency list must contain exactly
-        # one line and that line must be the async-lattice member itself. The
+        # one line and that line must be the async-lattice-core member itself. The
         # empty `test-support` feature adds no dependency, so the graph is the
         # same with and without it; both are checked.
         run: |
@@ -99,5 +95,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: cargo package --list
         run: cargo package --list --workspace --allow-dirty
-      - name: cargo package
+      - name: Package independent core and platform crates
+        # Facade and backend publication requires the coordinated release
+        # of these foundational crates first.
         run: cargo package -p async-lattice-core -p async-lattice-platform --allow-dirty
