@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Added `TaskSpawner` for statically dispatched scheduling and guarded
+  task ownership without mandatory future boxing or handle erasure. The
+  existing dynamic `BackgroundExecutor` can use the same guarded API.
+
 - Added generic `TaskGuard` ownership for cancellation on drop, accepting
   concrete task handles without allocation and boxed executor handles
   without cloning. Runtime-specific adapters remain responsible for actual

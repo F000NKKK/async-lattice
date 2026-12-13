@@ -103,3 +103,45 @@ fn task_guard_accepts_owned_dynamic_executor_handle() {
     assert!(executor.finished.load(Ordering::SeqCst));
     assert_eq!(executor.cancelled.load(Ordering::SeqCst), 1);
 }
+
+#[test]
+fn guarded_spawn_supports_static_and_dynamic_dispatch() {
+    struct Concrete<'a>(&'a AtomicUsize);
+
+    impl BackgroundTask for Concrete<'_> {
+        fn is_finished(&self) -> bool {
+            self.0.load(Ordering::SeqCst) != 0
+        }
+
+        fn cancel(&self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    struct Scheduler<'a>(&'a AtomicUsize);
+
+    impl<'a> TaskSpawner for Scheduler<'a> {
+        type Handle = Concrete<'a>;
+
+        fn spawn_task(&self, task: impl Future<Output = ()> + Send + 'static) -> Self::Handle {
+            drop(task);
+            Concrete(self.0)
+        }
+    }
+
+    let cancelled = AtomicUsize::new(0);
+    let scheduler = Scheduler(&cancelled);
+    let guard = scheduler.spawn_guarded(std::future::pending());
+    assert!(!guard.is_finished());
+    drop(guard);
+    assert_eq!(cancelled.load(Ordering::SeqCst), 1);
+
+    let executor = Executor {
+        finished: Arc::new(AtomicBool::new(false)),
+        cancelled: Arc::new(AtomicUsize::new(0)),
+    };
+    let dynamic: &dyn BackgroundExecutor = &executor;
+    let guard = dynamic.spawn_guarded(std::future::pending());
+    drop(guard);
+    assert_eq!(executor.cancelled.load(Ordering::SeqCst), 1);
+}

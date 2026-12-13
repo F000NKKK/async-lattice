@@ -90,6 +90,36 @@ pub trait BackgroundExecutor: Send + Sync {
     fn sleep(&self, duration: Duration) -> BoxTask;
 }
 
+/// Statically dispatched task scheduling with a concrete cancellation handle.
+///
+/// Unlike the object-safe executor contract, this interface accepts an owned
+/// future directly. A concrete adapter can hand it to its scheduler without
+/// first boxing it or erasing its task handle. The same nonblocking and
+/// independent scheduling contract as [`BackgroundExecutor::spawn`] applies.
+pub trait TaskSpawner: Send + Sync {
+    /// Concrete cancellation handle returned by this scheduler.
+    type Handle: BackgroundTask;
+
+    /// Schedules the future and transfers ownership of its task handle.
+    fn spawn_task(&self, task: impl Future<Output = ()> + Send + 'static) -> Self::Handle;
+
+    /// Schedules the future with cancellation on guard drop.
+    fn spawn_guarded(
+        &self,
+        task: impl Future<Output = ()> + Send + 'static,
+    ) -> TaskGuard<Self::Handle> {
+        TaskGuard::new(self.spawn_task(task))
+    }
+}
+
+impl TaskSpawner for dyn BackgroundExecutor + '_ {
+    type Handle = Box<dyn BackgroundTask>;
+
+    fn spawn_task(&self, task: impl Future<Output = ()> + Send + 'static) -> Self::Handle {
+        self.spawn(Box::pin(task))
+    }
+}
+
 /// Owns background task handles and requests cancellation of outstanding
 /// work on drop. The application still owns scheduling and execution.
 #[derive(Default)]
