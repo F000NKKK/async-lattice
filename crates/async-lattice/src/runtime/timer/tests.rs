@@ -380,3 +380,61 @@ fn strict_virtual_deadline_does_not_poll_expired_operation() {
     ));
     assert_eq!(result, TimeoutResult::Elapsed);
 }
+
+struct ManualClock {
+    now: Mutex<Instant>,
+    registrations: AtomicUsize,
+}
+
+impl Clock for ManualClock {
+    fn now(&self) -> Instant {
+        *self.now.lock().unwrap()
+    }
+
+    fn sleep_until(&self, deadline: Instant) -> impl Future<Output = ()> + Send + '_ {
+        self.registrations.fetch_add(1, Ordering::SeqCst);
+        std::future::poll_fn(move |_| {
+            if self.now() >= deadline {
+                Poll::Ready(())
+            } else {
+                Poll::Pending
+            }
+        })
+    }
+}
+
+#[test]
+fn expired_clock_deadline_does_not_arm_timer_or_poll_operation() {
+    let now = Instant::now();
+    let clock = ManualClock {
+        now: Mutex::new(now),
+        registrations: AtomicUsize::new(0),
+    };
+    let result = block_on(timeout_at(
+        &clock,
+        now,
+        std::future::poll_fn(|_| -> Poll<()> { panic!("expired operation polled") }),
+    ));
+    assert_eq!(result, TimeoutResult::Elapsed);
+    assert_eq!(clock.registrations.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn advancing_clock_rejects_late_ready_result() {
+    let now = Instant::now();
+    let clock = ManualClock {
+        now: Mutex::new(now),
+        registrations: AtomicUsize::new(0),
+    };
+    let deadline = now + Duration::from_secs(5);
+    let result = block_on(timeout_at(
+        &clock,
+        deadline,
+        std::future::poll_fn(|_| {
+            *clock.now.lock().unwrap() = deadline;
+            Poll::Ready(7)
+        }),
+    ));
+    assert_eq!(result, TimeoutResult::Elapsed);
+    assert_eq!(clock.registrations.load(Ordering::SeqCst), 1);
+}

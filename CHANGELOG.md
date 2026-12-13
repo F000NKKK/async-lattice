@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Added a typed monotonic `Clock` contract and strict `timeout_at` helper
+  pairing clock and timer in one time domain. Expired operations do not
+  register timers; concrete timer futures need no mandatory boxing.
+
 - Added statically dispatched asynchronous stream I/O contracts and shared
   partial-write handling. Readers can append directly into caller-owned
   buffer storage; writers borrow the input and preserve its ownership.

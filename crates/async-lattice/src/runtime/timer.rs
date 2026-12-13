@@ -239,6 +239,35 @@ pub async fn timeout_with_future<T>(
     }
 }
 
+/// A monotonic clock and its matching asynchronous timer.
+///
+/// Both methods must use the same time domain, including virtual clocks.
+/// Constructing or polling a timer must not block. Dropping it must release
+/// any outstanding timer registration. Concrete implementations need not
+/// allocate or erase the timer future.
+pub trait Clock: Send + Sync {
+    /// Returns the current instant in this clock's time domain.
+    fn now(&self) -> Instant;
+
+    /// Returns a future that completes at or after the given instant.
+    fn sleep_until(&self, deadline: Instant) -> impl Future<Output = ()> + Send + '_;
+}
+
+/// Enforces an absolute deadline against a clock and its matching timer.
+///
+/// An already expired deadline does not construct a timer or poll the
+/// operation. The same clock is used for all subsequent deadline checks.
+pub async fn timeout_at<T>(
+    clock: &impl Clock,
+    deadline: Instant,
+    future: impl Future<Output = T>,
+) -> TimeoutResult<T> {
+    if clock.now() >= deadline {
+        return TimeoutResult::Elapsed;
+    }
+    timeout_with_deadline(clock.sleep_until(deadline), || clock.now() >= deadline, future).await
+}
+
 /// Races an operation against a strict absolute deadline and a caller timer.
 /// The timer must wake at the deadline. Unlike [`timeout`], a ready operation
 /// loses if the deadline has already elapsed, including after a long poll.
