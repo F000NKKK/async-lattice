@@ -17,6 +17,8 @@ pub mod channel;
 pub mod completion;
 /// Bounded FIFO for blocking producers and asynchronous consumers.
 pub mod fifo;
+/// Concurrent completion of independent futures.
+pub mod join;
 /// Move-only single-result delivery.
 pub mod oneshot;
 /// Allocation-free composition of competing futures.

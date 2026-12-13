@@ -14,6 +14,7 @@
 //!
 //! - [`executor`]: background task and timer interfaces.
 //! - [`runtime::semaphore`]: a bounded, fair (FIFO) async semaphore.
+//! - [`runtime::join`]: concurrent completion with move-only outputs.
 //! - [`runtime::race`]: allocation-free races and the [`select!`] macro.
 //! - [`runtime::timer`]: deadline helpers built on the executor's timer.
 //! - [`runtime::completion`]: one-shot broadcast completion.
@@ -71,7 +72,7 @@ pub use core::task::ready;
 /// # }
 /// ```
 pub mod prelude {
-    pub use crate::{pin, ready, select};
+    pub use crate::{join, pin, ready, select, try_join};
 }
 
 pub mod executor;

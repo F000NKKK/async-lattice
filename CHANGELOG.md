@@ -6,6 +6,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Added two-future `join!` and fail-fast `try_join!` macros and their
+  underlying generic functions. Results are moved from stack-local slots;
+  completed futures are never polled again. No scheduler, heap allocation,
+  or payload cloning is introduced by the combinators.
+
 - Re-exported Rust's original `pin!` and `ready!` macros at the crate root
   and added a macro prelude with `select!`. Standard macro semantics remain
   unchanged; the runtime also uses the shared pinning export internally.
