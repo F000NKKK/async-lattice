@@ -6,6 +6,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Added generic `TaskGuard` ownership for cancellation on drop, accepting
+  concrete task handles without allocation and boxed executor handles
+  without cloning. Runtime-specific adapters remain responsible for actual
+  scheduling and cancellation.
+
 - Added two-future `join!` and fail-fast `try_join!` macros and their
   underlying generic functions. Results are moved from stack-local slots;
   completed futures are never polled again. No scheduler, heap allocation,
