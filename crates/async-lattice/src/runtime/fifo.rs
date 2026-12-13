@@ -2,6 +2,8 @@
 
 use std::{
     collections::VecDeque,
+    future::Future,
+    pin::Pin,
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
     task::{Context, Poll, Waker},
 };
@@ -37,10 +39,20 @@ pub enum TrySendError<T> {
     Disconnected(T),
 }
 
-/// A single logical producer. Sending can block only via the explicit
+/// A single logical producer, which may be shared by reference across tasks.
+/// Sending can block only via the explicit
 /// [`send_blocking`](Self::send_blocking) method.
 pub struct Sender<T> {
     shared: Arc<Shared<T>>,
+}
+
+/// Nonblocking receive failure.
+#[derive(Debug, PartialEq, Eq)]
+pub enum TryRecvError {
+    /// No item is currently queued.
+    Empty,
+    /// The producer is gone and the queue has drained.
+    Disconnected,
 }
 
 /// A single asynchronous consumer. Polling never waits for a producer.
@@ -136,6 +148,46 @@ impl<T> Drop for Sender<T> {
 }
 
 impl<T> Receiver<T> {
+    /// Removes the next item without registering a waker or waiting for it.
+    /// Queued values are moved, including after the producer disconnects.
+    pub fn try_recv(&mut self) -> Result<T, TryRecvError> {
+        let (result, consumer, blocked, discarded) = {
+            let mut state = self.shared.lock();
+            if let Some(item) = state.queue.pop_front() {
+                (
+                    Ok(item),
+                    state.consumer.take(),
+                    state.blocked_senders != 0,
+                    None,
+                )
+            } else if !state.sender_alive || !state.receiver_alive {
+                (
+                    Err(TryRecvError::Disconnected),
+                    state.consumer.take(),
+                    false,
+                    Some(std::mem::take(&mut state.queue)),
+                )
+            } else {
+                return Err(TryRecvError::Empty);
+            }
+        };
+        if blocked {
+            self.shared.space.notify_one();
+        }
+        if let Some(consumer) = consumer {
+            drop_guarded(consumer);
+        }
+        drop(discarded);
+        result
+    }
+
+    /// Waits asynchronously for the next item or end-of-stream.
+    /// Cancelling the future clears its wake registration without removing
+    /// any queued value.
+    pub fn recv(&mut self) -> Recv<'_, T> {
+        Recv { receiver: self }
+    }
+
     /// Polls one item. Queued items are delivered before end-of-stream
     /// following sender drop.
     pub fn poll_recv(&mut self, cx: &mut Context<'_>) -> Poll<Option<T>> {
@@ -215,6 +267,28 @@ impl<T> Receiver<T> {
             wake_guarded(consumer);
         }
         drop(discarded);
+    }
+}
+
+/// A borrowed, cancellation-safe receive future.
+pub struct Recv<'a, T> {
+    receiver: &'a mut Receiver<T>,
+}
+
+impl<T> Future for Recv<'_, T> {
+    type Output = Option<T>;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        self.get_mut().receiver.poll_recv(cx)
+    }
+}
+
+impl<T> Drop for Recv<'_, T> {
+    fn drop(&mut self) {
+        let consumer = self.receiver.shared.lock().consumer.take();
+        if let Some(consumer) = consumer {
+            drop_guarded(consumer);
+        }
     }
 }
 

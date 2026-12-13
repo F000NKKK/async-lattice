@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- FIFO supports cancellation-safe asynchronous receive and nonblocking
+  batch draining through `recv` and `try_recv`. Shared borrowed producers
+  move items into the existing bounded queue without endpoint clones.
+
 - Added a move-only oneshot channel for request/response delivery and an
   allocation-free biased race for competing futures. Neither requires a
   runtime, clones payloads, or waits on a blocking worker.

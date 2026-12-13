@@ -234,3 +234,55 @@ fn multiple_blocking_producers_are_released_by_available_space() {
         assert_eq!(sender.shared.lock().blocked_senders, 0);
     });
 }
+
+#[test]
+fn asynchronous_receive_cancellation_preserves_owned_items() {
+    let (sender, mut receiver) = bounded(1);
+    let mut cx = Context::from_waker(Waker::noop());
+    {
+        let mut recv = std::pin::pin!(receiver.recv());
+        assert!(recv.as_mut().poll(&mut cx).is_pending());
+    }
+    assert!(sender.shared.lock().consumer.is_none());
+    let item = Box::new([7_u8; 64]);
+    let address = item.as_ptr();
+    sender.try_send(item).unwrap();
+    let received = crate::testsupport::block_on(receiver.recv()).unwrap();
+    assert_eq!(received.as_ptr(), address);
+    assert_eq!(receiver.try_recv(), Err(TryRecvError::Empty));
+    drop(sender);
+    assert_eq!(receiver.try_recv(), Err(TryRecvError::Disconnected));
+}
+
+#[test]
+fn try_recv_drains_closed_queue_in_order() {
+    let (sender, mut receiver) = bounded(2);
+    sender.try_send(1).unwrap();
+    sender.try_send(2).unwrap();
+    drop(sender);
+    assert_eq!(receiver.try_recv(), Ok(1));
+    assert_eq!(receiver.try_recv(), Ok(2));
+    assert_eq!(receiver.try_recv(), Err(TryRecvError::Disconnected));
+    assert_eq!(receiver.shared.lock().queue.capacity(), 0);
+}
+
+#[test]
+fn borrowed_producer_supports_concurrent_nonblocking_sends() {
+    let (sender, mut receiver) = bounded(64);
+    std::thread::scope(|scope| {
+        for producer in 0..4 {
+            let sender = &sender;
+            scope.spawn(move || {
+                for item in 0..16 {
+                    sender.try_send(producer * 16 + item).unwrap();
+                }
+            });
+        }
+    });
+    let mut received = Vec::new();
+    while let Ok(item) = receiver.try_recv() {
+        received.push(item);
+    }
+    received.sort_unstable();
+    assert_eq!(received, (0..64).collect::<Vec<_>>());
+}
