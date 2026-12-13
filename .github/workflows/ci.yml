@@ -35,7 +35,7 @@ jobs:
       - name: cargo check --workspace
         run: cargo check --workspace
       - name: cargo test --workspace (test-support)
-        run: cargo test --workspace --features test-support
+        run: cargo test --workspace --all-features
 
   ci:
     name: ci (${{ matrix.os }})
@@ -56,12 +56,12 @@ jobs:
       - name: cargo clippy -D warnings (default)
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: cargo clippy -D warnings (test-support)
-        run: cargo clippy --workspace --all-targets --features test-support -- -D warnings
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - name: cargo test --workspace (test-support)
         run: cargo test --workspace --features test-support
       - name: Runtime benchmark and allocation diagnostics
         if: runner.os == 'Linux'
-        run: cargo run --release -p async-lattice --example runtime_bench
+        run: cargo run --release -p async-lattice-core --example runtime_bench
       - name: cargo doc -D warnings
         env:
           RUSTDOCFLAGS: -D warnings
@@ -77,9 +77,9 @@ jobs:
         # same with and without it; both are checked.
         run: |
           for features in "" "--features test-support"; do
-            deps=$(cargo tree -e normal -p async-lattice $features --prefix none | sort -u)
+            deps=$(cargo tree -e normal -p async-lattice-core $features --prefix none | sort -u)
             count=$(printf '%s\n' "$deps" | wc -l)
-            bad=$(printf '%s\n' "$deps" | grep -v '^async-lattice v0\.1\.0' || true)
+            bad=$(printf '%s\n' "$deps" | grep -v '^async-lattice-core v0\.1\.0' || true)
             if [ "$count" -ne 1 ] || [ -n "$bad" ]; then
               echo "Unexpected normal dependency graph ($count entries):"
               printf '%s\n' "$deps"
@@ -98,6 +98,6 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
       - name: cargo package --list
-        run: cargo package --list -p async-lattice --allow-dirty
+        run: cargo package --list --workspace --allow-dirty
       - name: cargo package
-        run: cargo package -p async-lattice --allow-dirty
+        run: cargo package -p async-lattice-core -p async-lattice-platform --allow-dirty

@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use async_lattice::readiness::{Interest, ReadySource};
+use async_lattice_platform::readiness::{Interest, ReadySource};
 use async_lattice_backend_linux::Reactor;
 
 #[test]
@@ -19,14 +19,14 @@ fn readiness_after_pending_and_cancelled_wait() {
     let a = reactor.register(a).unwrap();
 
     {
-        let mut wait = async_lattice::pin!(a.ready(Interest::Read));
+        let mut wait = async_lattice_core::pin!(a.ready(Interest::Read));
         let mut cx = Context::from_waker(Waker::noop());
         assert!(matches!(wait.as_mut().poll(&mut cx), Poll::Pending));
     }
 
     let result = reactor
         .block_on_until(Instant::now() + Duration::from_secs(2), async {
-            async_lattice::join!(
+            async_lattice_core::join!(
                 async {
                     let mut data = [0; 1];
                     a.read_with(|mut socket| socket.read(&mut data))

@@ -5,17 +5,17 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-categories = ["asynchronous", "concurrency"]
-keywords = ["cross-platform", "rust", "networking", "async", "runtime"]
-description = "Runtime-agnostic async primitives for the Lattice networking stack: executor contracts, deadlines, and a fair semaphore with zero dependencies."
+description = "Async Lattice facade: shared primitives, platform contracts and optional native readiness backends."
 readme = "README.md"
-include = ["/src", "/examples", "/README.md", "/Cargo.toml"]
 
-# 0.1.0 contract: zero runtime dependencies. The public API is feature-free;
-# the only Cargo feature is the empty, test-only `test-support`, which gates
-# all test code and adds no dependency. The test harness is self-contained
-# (`src/testsupport.rs`), so there is no dev-dependency either.
 [features]
-test-support = []
+default = []
+test-support = ["async-lattice-core/test-support"]
+native = ["dep:async-lattice-backend-linux"]
 
 [dependencies]
+async-lattice-core.workspace = true
+async-lattice-platform.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+async-lattice-backend-linux = { workspace = true, optional = true }

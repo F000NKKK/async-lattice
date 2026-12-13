@@ -5,7 +5,7 @@ use std::{
     task::{Context, Poll},
 };
 
-use async_lattice::readiness::{Interest, ReadySource, retry_io};
+use async_lattice_platform::readiness::{Interest, ReadySource, retry_io};
 
 use crate::Reactor;
 
@@ -27,6 +27,11 @@ impl<T> Registered<T> {
             read: AtomicBool::new(false),
             write: AtomicBool::new(false),
         }
+    }
+
+    /// Borrows the owning reactor for registering newly accepted sources.
+    pub fn reactor(&self) -> &Reactor {
+        &self.reactor
     }
 
     /// Borrows the nonblocking source.
@@ -98,7 +103,10 @@ impl<T> Waiter<'_, T> {
         if self.registered && slot.is_none() {
             return Poll::Ready(Ok(()));
         }
-        if slot.as_ref().is_some_and(|waker| waker.will_wake(cx.waker())) {
+        if slot
+            .as_ref()
+            .is_some_and(|waker| waker.will_wake(cx.waker()))
+        {
             return Poll::Pending;
         }
         // Never clone or drop an external waker under the reactor lock.

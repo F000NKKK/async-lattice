@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use async_lattice::readiness::Interest;
+use async_lattice_platform::readiness::Interest;
 
 use crate::Registered;
 
@@ -67,14 +67,8 @@ impl Inner {
         };
         // SAFETY: the registered source owns the live descriptor; epoll and
         // event storage remain valid throughout the call. DEL ignores event.
-        let result = unsafe {
-            libc::epoll_ctl(
-                self.epoll.as_raw_fd(),
-                operation,
-                entry.fd,
-                &raw mut event,
-            )
-        };
+        let result =
+            unsafe { libc::epoll_ctl(self.epoll.as_raw_fd(), operation, entry.fd, &raw mut event) };
         if result == -1 {
             let error = io::Error::last_os_error();
             entry.error = Some(error.raw_os_error().unwrap_or(libc::EIO));
@@ -168,9 +162,9 @@ impl Reactor {
         let fd = source.as_fd().as_raw_fd();
         let mut state = self.0.lock();
         let token = state.next;
-        state.next = token.checked_add(1).ok_or_else(|| {
-            io::Error::other("reactor registration token space exhausted")
-        })?;
+        state.next = token
+            .checked_add(1)
+            .ok_or_else(|| io::Error::other("reactor registration token space exhausted"))?;
         state.entries.insert(
             token,
             Entry {
@@ -232,7 +226,7 @@ impl Reactor {
     ) -> io::Result<T> {
         let waker = Waker::from(Arc::clone(&self.0));
         let mut context = Context::from_waker(&waker);
-        let mut future = async_lattice::pin!(future);
+        let mut future = async_lattice_core::pin!(future);
         loop {
             if Instant::now() >= deadline {
                 return Err(io::ErrorKind::TimedOut.into());
@@ -258,9 +252,8 @@ impl Wake for Inner {
         // SAFETY: valid eventfd and an eight-byte initialized input. A full
         // nonblocking counter already represents a pending wake.
         loop {
-            let result = unsafe {
-                libc::write(self.wake.as_raw_fd(), (&raw const value).cast(), 8)
-            };
+            let result =
+                unsafe { libc::write(self.wake.as_raw_fd(), (&raw const value).cast(), 8) };
             if result >= 0 || io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
                 break;
             }
