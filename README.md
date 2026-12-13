@@ -169,6 +169,14 @@ assert!(matches!(raced, TimeoutResult::Value("done")));
 | `timeout`, `TimeoutResult`, `TimeoutError` | `async_lattice::runtime::timer` | Race a future against a deadline |
 | `Semaphore`, `Permit`, `OwnedPermit`, `Acquire`, `AcquireOwned`, `TryAcquireError`, `AcquireError` | `async_lattice::runtime::semaphore` | Bounded, FIFO-fair async permit pool |
 
+### Async macros
+
+Use one import, `use async_lattice::prelude::*;`, for the shared async
+macros. `pin!` and `ready!` are direct re-exports of the Rust standard
+library; they retain exactly the same behavior and have no wrapper overhead.
+`select!` uses the Lattice two-future biased race. No extra dependency,
+heap allocation or payload clone is introduced by these macros.
+
 ## 🧪 Testing
 
 Unit tests and the test-support driver compile only under the

@@ -66,7 +66,7 @@
 //! # fn main() {
 //! let executor = NeverExecutor;
 //! let future = timeout(&executor, Duration::from_secs(1), Ready);
-//! let mut future = std::pin::pin!(future);
+//! let mut future = crate::pin!(future);
 //! let mut cx = Context::from_waker(std::task::Waker::noop());
 //! // The ready user future wins before the never-firing timer is consulted
 //! // for the outcome, so one poll is enough.
@@ -224,7 +224,7 @@ pub async fn timeout_with_timer<T>(
     timer: BoxTask,
     future: impl Future<Output = T>,
 ) -> TimeoutResult<T> {
-    let mut future = std::pin::pin!(future);
+    let mut future = crate::pin!(future);
     let mut sleep = Sleep { timer, done: false };
     std::future::poll_fn(|cx| {
         if let Poll::Ready(value) = future.as_mut().poll(cx) {
@@ -247,7 +247,7 @@ pub async fn timeout_at_with_timer<T>(
     timer: BoxTask,
     future: impl Future<Output = T>,
 ) -> TimeoutResult<T> {
-    let mut future = std::pin::pin!(future);
+    let mut future = crate::pin!(future);
     let mut sleep = Sleep { timer, done: false };
     std::future::poll_fn(|cx| {
         if Instant::now() >= deadline {

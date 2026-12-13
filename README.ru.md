@@ -168,6 +168,14 @@ assert!(matches!(raced, TimeoutResult::Value("done")));
 | `timeout`, `TimeoutResult`, `TimeoutError` | `async_lattice::runtime::timer` | Гонка future с дедлайном |
 | `Semaphore`, `Permit`, `OwnedPermit`, `Acquire`, `AcquireOwned`, `TryAcquireError`, `AcquireError` | `async_lattice::runtime::semaphore` | Ограниченный FIFO-справедливый пул разрешений |
 
+### Асинхронные макросы
+
+Единый импорт `use async_lattice::prelude::*;` предоставляет общие
+асинхронные макросы. `pin!` и `ready!` — прямые реэкспорты стандартных
+макросов Rust, без изменения поведения или накладных расходов обёртки.
+`select!` использует гонку двух Future с приоритетом первой ветви.
+Макросы не добавляют зависимостей, аллокаций или клонирования данных.
+
 ## 🧪 Тестирование
 
 Юнит-тесты и тестовая обвязка компилируются только под feature

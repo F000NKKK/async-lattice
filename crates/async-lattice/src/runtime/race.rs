@@ -19,8 +19,8 @@ pub async fn race<A, B>(
     first: impl Future<Output = A>,
     second: impl Future<Output = B>,
 ) -> Either<A, B> {
-    let mut first = std::pin::pin!(first);
-    let mut second = std::pin::pin!(second);
+    let mut first = crate::pin!(first);
+    let mut second = crate::pin!(second);
     std::future::poll_fn(|cx| {
         if let Poll::Ready(value) = first.as_mut().poll(cx) {
             return Poll::Ready(Either::First(value));

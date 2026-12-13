@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Re-exported Rust's original `pin!` and `ready!` macros at the crate root
+  and added a macro prelude with `select!`. Standard macro semantics remain
+  unchanged; the runtime also uses the shared pinning export internally.
+
 - Added `select!` as a two-branch biased race macro. Expressions are
   evaluated once; the losing future is dropped before the selected handler.
   The macro reuses the race primitive and requires no procedural macro crate.

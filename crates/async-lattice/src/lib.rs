@@ -31,6 +31,49 @@
 
 #![warn(missing_docs)]
 
+/// Standard Rust stack pinning, re-exported without changing its semantics.
+///
+/// This is the original standard-library macro, not a new pinning mechanism.
+/// It neither allocates nor clones the pinned value.
+///
+/// ```
+/// use async_lattice::pin;
+/// let mut value = pin!(42);
+/// assert_eq!(*value.as_mut().get_mut(), 42);
+/// ```
+pub use core::pin::pin;
+
+/// Standard Rust polling short-circuit, re-exported unchanged.
+///
+/// ```
+/// use async_lattice::ready;
+/// use std::task::Poll;
+/// fn forward(value: Poll<u32>) -> Poll<u32> {
+///     Poll::Ready(ready!(value))
+/// }
+/// assert_eq!(forward(Poll::Pending), Poll::Pending);
+/// assert_eq!(forward(Poll::Ready(7)), Poll::Ready(7));
+/// ```
+pub use core::task::ready;
+
+/// Common async macros under one import. All standard macros are direct
+/// re-exports; Lattice-specific macros use the shared runtime primitives.
+///
+/// ```
+/// use async_lattice::prelude::*;
+/// # async fn example() {
+/// let mut future = pin!(async { 7 });
+/// let result = select! {
+///     value = future.as_mut() => value,
+///     value = std::future::pending::<i32>() => value,
+/// };
+/// assert_eq!(result, 7);
+/// # }
+/// ```
+pub mod prelude {
+    pub use crate::{pin, ready, select};
+}
+
 pub mod executor;
 
 /// Executor-neutral admission and deadline primitives.
