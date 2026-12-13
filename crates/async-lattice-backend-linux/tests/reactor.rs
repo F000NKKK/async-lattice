@@ -8,8 +8,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use async_lattice_platform::readiness::{Interest, ReadySource};
 use async_lattice_backend_linux::Reactor;
+use async_lattice_platform::readiness::{Interest, ReadySource};
 
 #[test]
 fn readiness_after_pending_and_cancelled_wait() {

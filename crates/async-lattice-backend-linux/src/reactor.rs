@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     future::Future,
     io,
     os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd, RawFd},
@@ -32,6 +32,8 @@ impl Entry {
 pub(crate) struct State {
     next: u64,
     pub(crate) entries: HashMap<u64, Entry>,
+    pub(crate) timers: BTreeMap<(Instant, u64), Waker>,
+    pub(crate) next_timer: u64,
 }
 
 pub(crate) struct Inner {
@@ -86,6 +88,30 @@ impl Inner {
             let _ = self.update(token, &mut entry);
             // Drop registrations after the map lock has been released.
             drop((read, write));
+        }
+    }
+
+    // Remove one due timer at a time; foreign wakers execute without the lock.
+    fn dispatch_timers(&self) -> usize {
+        let mut count = 0;
+        loop {
+            let waker = {
+                let mut state = self.lock();
+                if state
+                    .timers
+                    .first_key_value()
+                    .is_some_and(|((deadline, _), _)| *deadline <= Instant::now())
+                {
+                    state.timers.pop_first().map(|(_, waker)| waker)
+                } else {
+                    None
+                }
+            };
+            let Some(waker) = waker else {
+                return count;
+            };
+            count += 1;
+            waker.wake();
         }
     }
 
@@ -152,6 +178,8 @@ impl Reactor {
             state: Mutex::new(State {
                 next: 1,
                 entries: HashMap::new(),
+                timers: BTreeMap::new(),
+                next_timer: 0,
             }),
         })))
     }
@@ -183,7 +211,20 @@ impl Reactor {
     /// calling thread: call this only from an explicit reactor driver, not
     /// inside an asynchronous operation. One driver may wait at a time.
     pub fn wait(&self, timeout: Duration) -> io::Result<usize> {
-        let milliseconds = timeout.as_millis().min(i32::MAX as u128) as i32;
+        let expired = self.0.dispatch_timers();
+        let timeout = if expired != 0 {
+            Duration::ZERO
+        } else {
+            let state = self.0.lock();
+            state
+                .timers
+                .first_key_value()
+                .map_or(timeout, |((deadline, _), _)| {
+                    timeout.min(deadline.saturating_duration_since(Instant::now()))
+                })
+        };
+        // Round up: sub-millisecond deadlines must not busy-spin.
+        let milliseconds = timeout.as_nanos().div_ceil(1_000_000).min(i32::MAX as u128) as i32;
         let mut events = [libc::epoll_event { events: 0, u64: 0 }; 64];
         // SAFETY: the buffer contains 64 initialized event records.
         let count = unsafe {
@@ -197,7 +238,7 @@ impl Reactor {
         if count == -1 {
             let error = io::Error::last_os_error();
             if error.kind() == io::ErrorKind::Interrupted {
-                return Ok(0);
+                return Ok(expired + self.0.dispatch_timers());
             }
             return Err(error);
         }
@@ -213,7 +254,7 @@ impl Reactor {
                 self.0.dispatch(token, event.events);
             }
         }
-        Ok(count as usize)
+        Ok(expired + count as usize + self.0.dispatch_timers())
     }
 
     /// Drives one root future on this thread until it completes or reaches

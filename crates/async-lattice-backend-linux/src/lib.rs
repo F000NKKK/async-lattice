@@ -5,6 +5,8 @@
 
 mod reactor;
 mod source;
+mod timer;
 
 pub use reactor::Reactor;
 pub use source::Registered;
+pub use timer::SleepUntil;

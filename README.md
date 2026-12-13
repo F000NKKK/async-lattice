@@ -47,8 +47,8 @@ task, or reactor. The public facade optionally exposes native readiness. It comp
 The optional Linux crate `async-lattice-backend-linux` provides a native
 epoll/eventfd readiness reactor driven explicitly by the application. No
 hidden worker or third-party executor is started. The platform `readiness`
-module defines the shared retry contract. Native timers and Windows/Darwin
-reactors are not implemented yet.
+module defines the shared retry contract. The reactor also provides monotonic deadline timers. Windows/Darwin reactors
+are not implemented yet.
 
 ## Workspace architecture
 
@@ -59,8 +59,9 @@ reactors are not implemented yet.
 | `async-lattice-backend-linux` | Native epoll/eventfd driver |
 | `async-lattice` | Public facade, optional `native` feature |
 
-The current Linux driver executes a single root future. Native timers,
-background scheduling, and Windows/Darwin drivers remain to be implemented.
+The current Linux driver executes a single root future and supports a shared
+monotonic timer queue. Background scheduling and Windows/Darwin drivers remain
+to be implemented.
 
 ### 🎯 Why Async Lattice?
 

@@ -8,5 +8,5 @@ Modelled on Net Lattice:
 - async-lattice: facade composing the core, platform and optional native backend.
 
 Windows and Darwin will be separate native backends. The initial Linux driver
-supports a single explicitly polled root future, not background tasks or native
-timers. No implicit thread, scheduler or async-io dependency is permitted.
+supports a single explicitly polled root future and a shared monotonic timer
+queue, not background tasks. No implicit thread, scheduler or async-io dependency is permitted.
