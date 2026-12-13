@@ -50,12 +50,9 @@ impl Signal {
     }
 
     fn finish(&self, status: u8) {
-        let _ = self.status.compare_exchange(
-            ACTIVE,
-            status,
-            Ordering::AcqRel,
-            Ordering::Acquire,
-        );
+        let _ = self
+            .status
+            .compare_exchange(ACTIVE, status, Ordering::AcqRel, Ordering::Acquire);
     }
 }
 

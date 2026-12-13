@@ -35,12 +35,14 @@ fn self_wake_is_coalesced_and_fifo_budget_is_bounded() {
     let mut scheduler = Scheduler::new(Waker::noop().clone());
     let count = Arc::new(AtomicUsize::new(0));
     let ticks = Arc::clone(&count);
-    let spinner = scheduler.spawner().spawn_task(std::future::poll_fn(move |cx| {
-        ticks.fetch_add(1, Ordering::Relaxed);
-        cx.waker().wake_by_ref();
-        cx.waker().wake_by_ref();
-        Poll::Pending
-    }));
+    let spinner = scheduler
+        .spawner()
+        .spawn_task(std::future::poll_fn(move |cx| {
+            ticks.fetch_add(1, Ordering::Relaxed);
+            cx.waker().wake_by_ref();
+            cx.waker().wake_by_ref();
+            Poll::Pending
+        }));
     let done = scheduler.spawner().spawn_task(async {});
     assert_eq!(scheduler.run_ready(2), 2);
     assert_eq!(done.status(), TaskStatus::Completed);
@@ -67,7 +69,9 @@ fn shutdown_cancels_pending_and_rejects_new_tasks() {
 #[test]
 fn a_panicking_task_does_not_stop_the_next_task() {
     let mut scheduler = Scheduler::new(Waker::noop().clone());
-    let failed = scheduler.spawner().spawn_task(async { panic!("task panic") });
+    let failed = scheduler
+        .spawner()
+        .spawn_task(async { panic!("task panic") });
     let next = scheduler.spawner().spawn_task(async {});
     scheduler.run_ready(2);
     assert_eq!(failed.status(), TaskStatus::Panicked);

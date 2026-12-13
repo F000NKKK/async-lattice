@@ -68,10 +68,7 @@ fn dynamic_executor_and_shutdown_share_task_ownership() {
         sender.send(()).unwrap();
     }));
     runtime
-        .block_on_until(
-            Instant::now() + Duration::from_secs(2),
-            receiver,
-        )
+        .block_on_until(Instant::now() + Duration::from_secs(2), receiver)
         .unwrap()
         .unwrap();
     assert!(task.is_finished());
