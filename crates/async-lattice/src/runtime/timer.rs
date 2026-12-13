@@ -265,7 +265,12 @@ pub async fn timeout_at<T>(
     if clock.now() >= deadline {
         return TimeoutResult::Elapsed;
     }
-    timeout_with_deadline(clock.sleep_until(deadline), || clock.now() >= deadline, future).await
+    timeout_with_deadline(
+        clock.sleep_until(deadline),
+        || clock.now() >= deadline,
+        future,
+    )
+    .await
 }
 
 /// Races an operation against a strict absolute deadline and a caller timer.
