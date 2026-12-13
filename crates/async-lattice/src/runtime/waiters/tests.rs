@@ -166,18 +166,27 @@ fn cursor_resets_for_overlapping_and_aborted_drains() {
 fn borrowed_match_rejects_cancelled_and_previous_generation_keys() {
     let mut registry = WaiterRegistry::new();
     let mut key = None;
-    let waker = Waker::noop();
-    assert!(!registry.matches(key, waker));
+    let counter = Arc::new(Counter::default());
+    // Use one concrete task and clone its waker. The noop waker's clone
+    // need not compare equal through Waker::will_wake across codegen units.
+    let waker = Waker::from(Arc::clone(&counter));
+    let other = Waker::from(Arc::new(Counter::default()));
+    assert!(!registry.matches(key, &waker));
     registry.register(&mut key, waker.clone());
-    assert!(registry.matches(key, waker));
+    assert!(registry.matches(key, &waker));
+    assert!(!registry.matches(key, &other));
+    let old = key;
 
     let mut drained = registry.start_drain().unwrap();
-    assert!(!registry.matches(key, waker));
+    assert!(!registry.matches(old, &waker));
     wake_drained(&mut drained);
+    assert_eq!(counter.0.load(Ordering::SeqCst), 1);
     assert!(!registry.finish_drain(&mut drained));
 
     registry.register(&mut key, waker.clone());
-    assert!(registry.matches(key, waker));
+    assert!(registry.matches(key, &waker));
+    assert!(!registry.matches(old, &waker));
+    let removed = key;
     registry.remove(&mut key);
-    assert!(!registry.matches(key, waker));
+    assert!(!registry.matches(removed, &waker));
 }

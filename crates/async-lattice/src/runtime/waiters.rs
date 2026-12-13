@@ -34,6 +34,8 @@ impl WaiterRegistry {
     }
 
     /// Checks an existing registration by reference, without cloning a waker.
+    /// This is a best-effort comparison: a false result may still refer
+    /// to the same task and only requires normal re-registration.
     /// The caller must hold the same lock used for registration and removal.
     pub fn matches(&self, entry: Option<WaiterKey>, waker: &Waker) -> bool {
         entry.is_some_and(|(epoch, idx)| {

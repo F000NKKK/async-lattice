@@ -66,7 +66,7 @@
 //! # fn main() {
 //! let executor = NeverExecutor;
 //! let future = timeout(&executor, Duration::from_secs(1), Ready);
-//! let mut future = crate::pin!(future);
+//! let mut future = async_lattice::pin!(future);
 //! let mut cx = Context::from_waker(std::task::Waker::noop());
 //! // The ready user future wins before the never-firing timer is consulted
 //! // for the outcome, so one poll is enough.

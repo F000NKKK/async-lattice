@@ -85,12 +85,7 @@ mod tests {
 
     #[test]
     fn short_writes_and_interruptions_preserve_order() {
-        let mut writer = writer([
-            Ok(2),
-            Err(io::ErrorKind::Interrupted.into()),
-            Ok(1),
-            Ok(3),
-        ]);
+        let mut writer = writer([Ok(2), Err(io::ErrorKind::Interrupted.into()), Ok(1), Ok(3)]);
         let data = [1, 2, 3, 4, 5, 6];
         crate::testsupport::block_on(write_all(&mut writer, &data)).unwrap();
         assert_eq!(writer.bytes, data);
@@ -111,8 +106,8 @@ mod tests {
             (4, io::ErrorKind::InvalidData),
         ] {
             let mut writer = writer([Ok(count)]);
-            let error = crate::testsupport::block_on(write_all(&mut writer, &[1, 2, 3]))
-                .unwrap_err();
+            let error =
+                crate::testsupport::block_on(write_all(&mut writer, &[1, 2, 3])).unwrap_err();
             assert_eq!(error.kind(), kind);
         }
     }
