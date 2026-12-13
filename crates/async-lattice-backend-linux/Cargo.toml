@@ -1,0 +1,12 @@
+[package]
+name = "async-lattice-backend-linux"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Caller-driven native epoll readiness backend for Async Lattice."
+
+[target.'cfg(target_os = "linux")'.dependencies]
+async-lattice.workspace = true
+libc = "0.2.189"

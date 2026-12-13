@@ -71,13 +71,13 @@ jobs:
         # `cargo tree` renders each package as its full package spec, and for
         # a workspace member that spec embeds the filesystem path (which
         # differs per checkout and OS), so an exact string match can never
-        # hold. Instead: the flat normal-dependency list must contain exactly
+        # hold. Instead: the core crate's flat normal-dependency list must contain exactly
         # one line and that line must be the async-lattice member itself. The
         # empty `test-support` feature adds no dependency, so the graph is the
         # same with and without it; both are checked.
         run: |
           for features in "" "--features test-support"; do
-            deps=$(cargo tree -e normal --workspace $features --prefix none | sort -u)
+            deps=$(cargo tree -e normal -p async-lattice $features --prefix none | sort -u)
             count=$(printf '%s\n' "$deps" | wc -l)
             bad=$(printf '%s\n' "$deps" | grep -v '^async-lattice v0\.1\.0' || true)
             if [ "$count" -ne 1 ] || [ -n "$bad" ]; then

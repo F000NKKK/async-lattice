@@ -40,9 +40,15 @@ Lattice inverts that: libraries accept a `BackgroundExecutor` adapter, and
 the application supplies one for whatever runtime it already uses — Tokio,
 `async-io`, `futures::executor`, or a custom one.
 
-The crate itself has **zero dependencies**, **no Cargo features on the
+The core crate itself has **zero dependencies**, **no Cargo features on the
 public API**, and never spawns a thread, task, or reactor. It compiles with
 `std` alone and works on every platform the family supports.
+
+The optional Linux crate `async-lattice-backend-linux` provides a native
+epoll/eventfd readiness reactor driven explicitly by the application. No
+hidden worker or third-party executor is started. The core `readiness`
+module defines the shared retry contract. Native timers and Windows/Darwin
+reactors are not implemented yet.
 
 ### 🎯 Why Async Lattice?
 

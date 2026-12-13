@@ -1,0 +1,161 @@
+use std::{
+    future::poll_fn,
+    io,
+    sync::atomic::{AtomicBool, Ordering},
+    task::{Context, Poll},
+};
+
+use async_lattice::readiness::{Interest, ReadySource, retry_io};
+
+use crate::Reactor;
+
+/// Owns a registered source. Deregistration precedes closing the descriptor.
+pub struct Registered<T> {
+    source: T,
+    reactor: Reactor,
+    token: u64,
+    read: AtomicBool,
+    write: AtomicBool,
+}
+
+impl<T> Registered<T> {
+    pub(crate) fn new(source: T, reactor: Reactor, token: u64) -> Self {
+        Self {
+            source,
+            reactor,
+            token,
+            read: AtomicBool::new(false),
+            write: AtomicBool::new(false),
+        }
+    }
+
+    /// Borrows the nonblocking source.
+    pub fn get_ref(&self) -> &T {
+        &self.source
+    }
+}
+
+impl<T: Send + Sync> Registered<T> {
+    /// Retries a nonblocking read or accept on readiness.
+    pub async fn read_with<R>(
+        &self,
+        mut operation: impl FnMut(&T) -> io::Result<R>,
+    ) -> io::Result<R> {
+        retry_io(self, Interest::Read, || operation(&self.source)).await
+    }
+
+    /// Retries a nonblocking write on readiness.
+    pub async fn write_with<R>(
+        &self,
+        mut operation: impl FnMut(&T) -> io::Result<R>,
+    ) -> io::Result<R> {
+        retry_io(self, Interest::Write, || operation(&self.source)).await
+    }
+}
+
+impl<T> Drop for Registered<T> {
+    fn drop(&mut self) {
+        self.reactor.0.remove(self.token);
+    }
+}
+
+impl<T: Send + Sync> ReadySource for Registered<T> {
+    async fn ready(&self, interest: Interest) -> io::Result<()> {
+        let active = match interest {
+            Interest::Read => &self.read,
+            Interest::Write => &self.write,
+        };
+        if active.swap(true, Ordering::AcqRel) {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        let mut waiter = Waiter {
+            source: self,
+            interest,
+            active,
+            registered: false,
+        };
+        poll_fn(|cx| waiter.poll(cx)).await
+    }
+}
+
+struct Waiter<'a, T> {
+    source: &'a Registered<T>,
+    interest: Interest,
+    active: &'a AtomicBool,
+    registered: bool,
+}
+
+impl<T> Waiter<'_, T> {
+    fn poll(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        let reactor = &self.source.reactor.0;
+        let token = self.source.token;
+        let mut state = reactor.lock();
+        let entry = state.entries.get_mut(&token).expect("live registration");
+        if let Some(error) = entry.error {
+            return Poll::Ready(Err(io::Error::from_raw_os_error(error)));
+        }
+        let slot = entry.slot(self.interest);
+        if self.registered && slot.is_none() {
+            return Poll::Ready(Ok(()));
+        }
+        if slot.as_ref().is_some_and(|waker| waker.will_wake(cx.waker())) {
+            return Poll::Pending;
+        }
+        // Never clone or drop an external waker under the reactor lock.
+        drop(state);
+        let waker = cx.waker().clone();
+        let mut state = reactor.lock();
+        let entry = state.entries.get_mut(&token).expect("live registration");
+        if let Some(error) = entry.error {
+            return Poll::Ready(Err(io::Error::from_raw_os_error(error)));
+        }
+        let slot = entry.slot(self.interest);
+        if self.registered && slot.is_none() {
+            return Poll::Ready(Ok(()));
+        }
+        let old = slot.replace(waker);
+        self.registered = true;
+        let result = reactor.update(token, entry);
+        let (read, write) = if result.is_err() {
+            (entry.read.take(), entry.write.take())
+        } else {
+            (None, None)
+        };
+        drop(state);
+        drop(old);
+        if let Some(waker) = read {
+            waker.wake();
+        }
+        if let Some(waker) = write {
+            waker.wake();
+        }
+        match result {
+            Ok(()) => Poll::Pending,
+            Err(error) => Poll::Ready(Err(error)),
+        }
+    }
+}
+
+impl<T> Drop for Waiter<'_, T> {
+    fn drop(&mut self) {
+        let reactor = &self.source.reactor.0;
+        let token = self.source.token;
+        let mut state = reactor.lock();
+        let entry = state.entries.get_mut(&token).expect("live registration");
+        let old = entry.slot(self.interest).take();
+        let (read, write) = if old.is_some() && reactor.update(token, entry).is_err() {
+            (entry.read.take(), entry.write.take())
+        } else {
+            (None, None)
+        };
+        drop(state);
+        self.active.store(false, Ordering::Release);
+        drop(old);
+        if let Some(waker) = read {
+            waker.wake();
+        }
+        if let Some(waker) = write {
+            waker.wake();
+        }
+    }
+}
