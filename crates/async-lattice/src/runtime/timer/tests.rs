@@ -345,3 +345,38 @@ fn strict_timer_cancels_pending_operation() {
     ));
     assert_eq!(result, TimeoutResult::Elapsed);
 }
+
+#[test]
+fn concrete_timer_preserves_operation_first_semantics() {
+    assert_eq!(
+        block_on(timeout_with_future(
+            std::future::ready(()),
+            std::future::ready(7),
+        )),
+        TimeoutResult::Value(7)
+    );
+}
+
+#[test]
+fn strict_virtual_deadline_rejects_late_ready_value() {
+    let expired = std::cell::Cell::new(false);
+    let result = block_on(timeout_with_deadline(
+        std::future::pending(),
+        || expired.get(),
+        std::future::poll_fn(|_| {
+            expired.set(true);
+            Poll::Ready(Box::new(7))
+        }),
+    ));
+    assert_eq!(result, TimeoutResult::Elapsed);
+}
+
+#[test]
+fn strict_virtual_deadline_does_not_poll_expired_operation() {
+    let result = block_on(timeout_with_deadline(
+        std::future::pending(),
+        || true,
+        std::future::poll_fn(|_| -> Poll<()> { panic!("expired operation polled") }),
+    ));
+    assert_eq!(result, TimeoutResult::Elapsed);
+}

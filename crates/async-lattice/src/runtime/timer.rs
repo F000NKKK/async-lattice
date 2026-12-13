@@ -224,18 +224,19 @@ pub async fn timeout_with_timer<T>(
     timer: BoxTask,
     future: impl Future<Output = T>,
 ) -> TimeoutResult<T> {
-    let mut future = crate::pin!(future);
-    let mut sleep = Sleep { timer, done: false };
-    std::future::poll_fn(|cx| {
-        if let Poll::Ready(value) = future.as_mut().poll(cx) {
-            return Poll::Ready(TimeoutResult::Value(value));
-        }
-        if sleep.poll_elapsed(cx).is_ready() {
-            return Poll::Ready(TimeoutResult::Elapsed);
-        }
-        Poll::Pending
-    })
-    .await
+    timeout_with_future(timer, future).await
+}
+
+/// Races an operation against a concrete timer future, without boxing either.
+/// A ready operation takes precedence over a simultaneously ready timer.
+pub async fn timeout_with_future<T>(
+    timer: impl Future<Output = ()>,
+    future: impl Future<Output = T>,
+) -> TimeoutResult<T> {
+    match super::race::race(future, timer).await {
+        super::race::Either::First(value) => TimeoutResult::Value(value),
+        super::race::Either::Second(()) => TimeoutResult::Elapsed,
+    }
 }
 
 /// Races an operation against a strict absolute deadline and a caller timer.
@@ -247,20 +248,34 @@ pub async fn timeout_at_with_timer<T>(
     timer: BoxTask,
     future: impl Future<Output = T>,
 ) -> TimeoutResult<T> {
+    timeout_with_deadline(timer, || Instant::now() >= deadline, future).await
+}
+
+/// Strict timeout using a caller-supplied monotonic clock predicate and timer.
+///
+/// The predicate must report whether the deadline has elapsed, and the timer
+/// must wake at that deadline. Both must use the same clock, including when
+/// the clock is virtual. The predicate is checked before and after polling
+/// the operation. Neither future needs to be boxed by the caller.
+pub async fn timeout_with_deadline<T>(
+    timer: impl Future<Output = ()>,
+    mut expired: impl FnMut() -> bool,
+    future: impl Future<Output = T>,
+) -> TimeoutResult<T> {
     let mut future = crate::pin!(future);
-    let mut sleep = Sleep { timer, done: false };
+    let mut timer = crate::pin!(timer);
     std::future::poll_fn(|cx| {
-        if Instant::now() >= deadline {
+        if expired() {
             return Poll::Ready(TimeoutResult::Elapsed);
         }
         if let Poll::Ready(value) = future.as_mut().poll(cx) {
-            return Poll::Ready(if Instant::now() < deadline {
-                TimeoutResult::Value(value)
-            } else {
+            return Poll::Ready(if expired() {
                 TimeoutResult::Elapsed
+            } else {
+                TimeoutResult::Value(value)
             });
         }
-        if Instant::now() >= deadline || sleep.poll_elapsed(cx).is_ready() {
+        if expired() || timer.as_mut().poll(cx).is_ready() {
             return Poll::Ready(TimeoutResult::Elapsed);
         }
         Poll::Pending

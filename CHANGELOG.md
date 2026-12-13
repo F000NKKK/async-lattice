@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Added concrete timer-future composition and strict caller-clock deadlines.
+  Existing boxed timer helpers delegate to the same implementation; concrete
+  adapters can preserve virtual clocks without additional timer boxing.
+
 - Added `TaskSpawner` for statically dispatched scheduling and guarded
   task ownership without mandatory future boxing or handle erasure. The
   existing dynamic `BackgroundExecutor` can use the same guarded API.
