@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Added `select!` as a two-branch biased race macro. Expressions are
+  evaluated once; the losing future is dropped before the selected handler.
+  The macro reuses the race primitive and requires no procedural macro crate.
+
 - FIFO supports cancellation-safe asynchronous receive and nonblocking
   batch draining through `recv` and `try_recv`. Shared borrowed producers
   move items into the existing bounded queue without endpoint clones.

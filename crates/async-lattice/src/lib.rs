@@ -14,6 +14,7 @@
 //!
 //! - [`executor`]: background task and timer interfaces.
 //! - [`runtime::semaphore`]: a bounded, fair (FIFO) async semaphore.
+//! - [`runtime::race`]: allocation-free races and the [`select!`] macro.
 //! - [`runtime::timer`]: deadline helpers built on the executor's timer.
 //! - [`runtime::completion`]: one-shot broadcast completion.
 //! - [`runtime::signal`]: repeatable predicate-based change notifications.

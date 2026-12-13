@@ -33,6 +33,34 @@ pub async fn race<A, B>(
     .await
 }
 
+/// Waits for either of two futures, with priority given to the first branch.
+///
+/// Both future expressions are evaluated once, in source order. The losing
+/// future is dropped before either handler runs. Outputs are moved, not
+/// cloned. This macro does not allocate or spawn tasks.
+///
+/// Use inside an async context. Patterns must be irrefutable.
+///
+/// ```
+/// # async fn example() {
+/// let value = async_lattice::select! {
+///     first = async { 7 } => first + 1,
+///     second = std::future::pending::<i32>() => second,
+/// };
+/// assert_eq!(value, 8);
+/// # }
+/// ```
+#[macro_export]
+macro_rules! select {
+    ($first:pat = $first_future:expr => $first_body:expr,
+     $second:pat = $second_future:expr => $second_body:expr $(,)?) => {{
+        match $crate::runtime::race::race($first_future, $second_future).await {
+            $crate::runtime::race::Either::First($first) => $first_body,
+            $crate::runtime::race::Either::Second($second) => $second_body,
+        }
+    }};
+}
+
 #[cfg(all(test, feature = "test-support"))]
 mod tests {
     use super::*;
@@ -51,6 +79,49 @@ mod tests {
             crate::testsupport::block_on(race(pending::<()>(), ready(2))),
             Either::Second(2)
         );
+    }
+
+    #[test]
+    fn select_evaluates_futures_once_and_moves_the_winner() {
+        let evaluations = std::cell::Cell::new(0);
+        let value = Box::new(7);
+        let address = std::ptr::from_ref(value.as_ref());
+        let result = crate::testsupport::block_on(async {
+            crate::select! {
+                first = {
+                    evaluations.set(evaluations.get() + 1);
+                    ready(value)
+                } => first,
+                second = {
+                    evaluations.set(evaluations.get() + 1);
+                    pending::<Box<i32>>()
+                } => second,
+            }
+        });
+        assert_eq!(evaluations.get(), 2);
+        assert_eq!(std::ptr::from_ref(result.as_ref()), address);
+    }
+
+    #[test]
+    fn select_drops_loser_before_running_handler() {
+        struct Probe<'a>(&'a std::cell::Cell<bool>);
+        impl Drop for Probe<'_> {
+            fn drop(&mut self) {
+                self.0.set(true);
+            }
+        }
+
+        let dropped = std::cell::Cell::new(false);
+        let probe = Probe(&dropped);
+        crate::testsupport::block_on(async {
+            crate::select! {
+                () = ready(()) => assert!(dropped.get()),
+                () = async move {
+                    pending::<()>().await;
+                    drop(probe);
+                } => unreachable!(),
+            }
+        });
     }
 
     #[test]
