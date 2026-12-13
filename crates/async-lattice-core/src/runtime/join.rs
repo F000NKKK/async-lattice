@@ -80,7 +80,7 @@ pub async fn try_join<A, B, E>(
 ///
 /// ```
 /// # async fn example() {
-/// let (a, b) = async_lattice::join!(async { 1 }, async { "two" });
+/// let (a, b) = async_lattice_core::join!(async { 1 }, async { "two" });
 /// assert_eq!((a, b), (1, "two"));
 /// # }
 /// ```
@@ -96,7 +96,7 @@ macro_rules! join {
 ///
 /// ```
 /// # async fn example() {
-/// let result = async_lattice::try_join!(
+/// let result = async_lattice_core::try_join!(
 ///     async { Ok::<_, ()>(1) },
 ///     async { Ok::<_, ()>(2) },
 /// );

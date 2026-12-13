@@ -11,7 +11,7 @@ use std::{
     time::Instant,
 };
 
-use async_lattice::runtime::{
+use async_lattice_core::runtime::{
     channel::bounded_resync,
     completion::Completion,
     fifo,

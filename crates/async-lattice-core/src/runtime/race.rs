@@ -43,7 +43,7 @@ pub async fn race<A, B>(
 ///
 /// ```
 /// # async fn example() {
-/// let value = async_lattice::select! {
+/// let value = async_lattice_core::select! {
 ///     first = async { 7 } => first + 1,
 ///     second = std::future::pending::<i32>() => second,
 /// };

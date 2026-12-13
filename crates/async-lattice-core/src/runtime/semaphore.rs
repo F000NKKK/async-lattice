@@ -15,7 +15,7 @@
 //!     task::{Context, Poll, Waker},
 //! };
 //!
-//! use async_lattice::runtime::semaphore::Semaphore;
+//! use async_lattice_core::runtime::semaphore::Semaphore;
 //!
 //! # fn main() {
 //! let sem = Semaphore::new(1);
