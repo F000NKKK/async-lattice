@@ -13,6 +13,7 @@
 //! # Modules
 //!
 //! - [`executor`]: background task and timer interfaces.
+//! - [`io`]: owned-buffer stream I/O contracts and partial-write handling.
 //! - [`runtime::semaphore`]: a bounded, fair (FIFO) async semaphore.
 //! - [`runtime::join`]: concurrent completion with move-only outputs.
 //! - [`runtime::race`]: allocation-free races and the [`select!`] macro.
@@ -76,6 +77,7 @@ pub mod prelude {
 }
 
 pub mod executor;
+pub mod io;
 
 /// Executor-neutral admission and deadline primitives.
 ///
