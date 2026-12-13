@@ -4,9 +4,11 @@
 #![warn(missing_docs)]
 
 mod reactor;
+mod runtime;
 mod source;
 mod timer;
 
 pub use reactor::Reactor;
+pub use runtime::{Runtime, RuntimeHandle};
 pub use source::Registered;
 pub use timer::SleepUntil;

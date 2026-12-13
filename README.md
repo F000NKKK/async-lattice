@@ -59,9 +59,9 @@ are not implemented yet.
 | `async-lattice-backend-linux` | Native epoll/eventfd driver |
 | `async-lattice` | Public facade, optional `native` feature |
 
-The current Linux driver executes a single root future and supports a shared
-monotonic timer queue. Background scheduling and Windows/Darwin drivers remain
-to be implemented.
+The Linux backend provides an explicit single-thread runtime with a portable
+FIFO task scheduler, native readiness and a shared monotonic timer queue.
+Windows/Darwin backends and multi-thread execution remain to be implemented.
 
 ### 🎯 Why Async Lattice?
 

@@ -207,6 +207,12 @@ impl Reactor {
         Ok(Registered::new(source, self.clone(), token))
     }
 
+    /// Returns a waker that interrupts the reactor's event wait.
+    /// Useful for integrating an application-owned task scheduler.
+    pub fn driver_waker(&self) -> Waker {
+        Waker::from(Arc::clone(&self.0))
+    }
+
     /// Dispatches readiness notifications. A nonzero timeout may block the
     /// calling thread: call this only from an explicit reactor driver, not
     /// inside an asynchronous operation. One driver may wait at a time.
