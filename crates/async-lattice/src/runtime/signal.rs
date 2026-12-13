@@ -124,7 +124,10 @@ impl Future for ListenerWait<'_> {
         let this = self.get_mut();
         let listener = this.listener;
         {
-            let mut state = listener.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut state = listener
+                .state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
             if state.generation != listener.generation {
                 let old = state.waiters.remove(&mut this.key);
                 drop(state);
@@ -139,7 +142,10 @@ impl Future for ListenerWait<'_> {
         }
         // Foreign clone callbacks cannot run under the state mutex.
         let waker = cx.waker().clone();
-        let mut state = listener.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut state = listener
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         if state.generation != listener.generation {
             let old = state.waiters.remove(&mut this.key);
             drop(state);

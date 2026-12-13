@@ -17,6 +17,10 @@ pub mod channel;
 pub mod completion;
 /// Bounded FIFO for blocking producers and asynchronous consumers.
 pub mod fifo;
+/// Move-only single-result delivery.
+pub mod oneshot;
+/// Allocation-free composition of competing futures.
+pub mod race;
 pub mod semaphore;
 /// Repeatable predicate-based change notifications.
 pub mod signal;

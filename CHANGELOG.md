@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Added a move-only oneshot channel for request/response delivery and an
+  allocation-free biased race for competing futures. Neither requires a
+  runtime, clones payloads, or waits on a blocking worker.
+
 - ChangeSignal shares one generation counter and recycling waiter registry
   across notifications, preserving owned listeners without allocating
   another completion per change. Overlapping drains can wake later
