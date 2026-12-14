@@ -1,70 +1,62 @@
-# async-lattice project index
+# Async Lattice project index
 
-Runtime-agnostic async primitives for the Lattice networking stack: the
-application-owned `BackgroundExecutor` contract, deadline helpers, and a
-bounded, fair semaphore. Zero dependencies, a feature-free public API and a
-single empty test-only `test-support` feature that gates all test code, edition
-2024, MSRV 1.100.
+Portable async primitives and explicitly driven native readiness for Lattice.
+The core and platform crates are dependency-free. Native backends are opt-in
+at the facade; no runtime is started implicitly. Edition 2024, MSRV 1.100.
+Development line 0.1.0; see [CHANGELOG.md](CHANGELOG.md) for release history.
 
-Development version `0.1.0` (unreleased). See `CHANGELOG.md` for history.
+## Workspace map
 
-## Repository map
+| Crate | Responsibility | Internal normal dependencies |
+| --- | --- | --- |
+| async-lattice-core | Executor, scheduler, I/O, timers, queues and synchronization primitives | None |
+| async-lattice-platform | Readiness provider contracts | None |
+| async-lattice-backend-native | Shared native reactor, runtime, waiter and timer machinery | core, platform |
+| async-lattice-backend-linux | epoll/eventfd provider | backend-native (Linux) |
+| async-lattice-backend-darwin | kqueue/EVFILT_USER provider | backend-native (macOS) |
+| async-lattice-backend-windows | Winsock WSAPoll provider | backend-native (Windows) |
+| async-lattice | Public facade and feature selection | core, platform, optional target backend |
 
-```text
-async-lattice/
-├── crates/
-│   └── async-lattice/          The single published crate
-│       ├── src/
-│       │   ├── lib.rs          Crate root and module map
-│       │   ├── executor.rs     BackgroundExecutor / BackgroundTask / BoxTask
-│       │   ├── testsupport.rs  Test driver/support helpers (test-support)
-│       │   ├── testsupport/
-│       │   │   └── tests.rs    Tests for the block_on driver (test-support)
-│       │   └── runtime/
-│       │       ├── mod.rs      runtime module map
-│       │       ├── timer.rs    Sleep / timeout / TimeoutResult / TimeoutError
-│       │       ├── timer/tests.rs          Timer test suite (test-support)
-│       │       ├── semaphore.rs            Bounded FIFO semaphore
-│       │       └── semaphore/tests.rs      Semaphore test suite (test-support)
-│       └── Cargo.toml
-├── .github/workflows/ci.yml    fmt / clippy / test / rustdoc / package / zero-dep
-├── AGENTS.md                   Agent entry point
-├── CHANGELOG.md                Release history
-├── LICENSE                     MPL-2.0
-├── README.md                   Crate description (crates.io body)
-└── index.md                    This project map
-```
+The native implementation may depend on target-specific system bindings.
+Portable core/platform must not depend on providers, the facade or protocols.
+The facade's default feature set is empty; `native` enables the platform
+selectors, and `test-support` forwards to the core test helpers.
 
-## Lattice ecosystem
+## Repository documents
 
-```text
-async-lattice    Runtime-agnostic async primitives (this crate)
-net-lattice      OS networking configuration
-tunnel-lattice   TUN/TAP tunnel interfaces
-dns-lattice      Programmable DNS control plane
-flow-lattice     Policy compiler
-sdk-lattice      Application-facing SDK
-```
+- [RULES.md](RULES.md) — shared architecture, ownership and performance rules.
+- [AGENTS.md](AGENTS.md) — repository workflow and specific constraints.
+- [ARCHITECTURE.md](ARCHITECTURE.md) — runtime, readiness and ownership design.
+- [README.md](README.md) / [README.ru.md](README.ru.md) — user documentation.
+- [CHANGELOG.md](CHANGELOG.md) — release history.
+- [Cargo.toml](Cargo.toml) — workspace dependencies and metadata.
+- [.github/workflows/ci.yml](.github/workflows/ci.yml) — verification matrix.
 
-`async-lattice` owns no runtime and no I/O. Downstream crates provide a
-`BackgroundExecutor` adapter and consume the semaphore/timer primitives.
+## Ecosystem boundaries
+
+Async owns scheduling, readiness, cancellation and I/O contracts. Materia
+owns generic memory ownership and allocation primitives; existing Async buffer
+contracts remain compatible until their migration is explicitly designed.
+Protocol codecs, OS network configuration and SDK composition live in their
+respective Lattice repositories. They may consume Async; Async must not
+depend on them.
 
 Task tracking: YouTrack project `DL` (task `DL-202` created this repository;
 decision record `DL-A-36` / ADR-0034).
 
-Test code (the `testsupport` module and all unit tests) compiles only under
-the empty, test-only `test-support` feature, so a default `cargo test` runs no
-tests and the normal dependency graph never contains test code.
-
 ## Useful commands
 
-```text
+```sh
 cargo fmt --all -- --check
-cargo test --workspace                                  # 0 tests by design
-cargo test --workspace --features test-support          # the real suite
+cargo check --workspace
+cargo test --workspace --all-features
 cargo clippy --workspace --all-targets -- -D warnings
-cargo clippy --workspace --all-targets --features test-support -- -D warnings
+cargo clippy --workspace --all-targets --all-features -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
-cargo package --list -p async-lattice --allow-dirty
-cargo tree -e normal --workspace                        # feature on and off
+cargo package --list --workspace --allow-dirty
+cargo tree -e normal -p async-lattice-core
+cargo tree -e normal -p async-lattice-core --features test-support
 ```
+
+See the CI workflow for packaging and per-platform verification. The
+zero-dependency assertion concerns the core, not the entire workspace.
