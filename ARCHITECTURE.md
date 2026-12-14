@@ -1,11 +1,30 @@
 # Async Lattice architecture
 
-Modelled on Net Lattice:
+[Русский](ARCHITECTURE.ru.md) · [Overview](README.md) · [Shared rules](RULES.md)
+
+## Crate boundaries
+
+Modelled on Net Lattice, with core and platform as independent foundations:
 
 - async-lattice-core: dependency-free portable primitives, I/O and executor contracts.
-- async-lattice-platform: readiness provider traits.
-- async-lattice-backend-linux: native epoll/eventfd driver.
-- async-lattice: facade composing the core, platform and optional native backend.
+- async-lattice-platform: dependency-free readiness provider traits.
+- async-lattice-backend-native: shared runtime/reactor implementation over core and platform.
+- async-lattice-backend-linux, -darwin, -windows: OS-specific entry points into the native backend.
+- async-lattice: facade composing the core, platform and optional target backend.
+
+Core and platform never depend on the facade or native adapters. No empty model
+crate is required: the portable async abstractions already have clear owners.
+Backend splits reflect actual provider and dependency boundaries, not one crate
+per primitive.
+
+Generic memory ownership belongs to Mem Materia; scheduling, readiness and
+I/O contracts belong to Async Lattice. The existing owned-buffer adapter
+described below remains a compatibility contract until migration is designed
+and verified. Do not introduce parallel generic memory primitives.
+
+Inspection of task, queue and buffer state borrows the owner wherever the
+invariants permit. Consuming traversal is reserved for actual task/lease
+transfer or reclamation. Preserve cancellation and exactly-once release.
 
 Linux, macOS and Windows share the cooperative task scheduler in
 async-lattice-core. The native Runtime owns the scheduler and reactor, while
