@@ -7,15 +7,19 @@ Modelled on Net Lattice:
 - async-lattice-backend-linux: native epoll/eventfd driver.
 - async-lattice: facade composing the core, platform and optional native backend.
 
-Windows and Darwin will be separate native backends. The initial Linux driver
-supports a single explicitly polled root future and a shared monotonic timer
-queue, not background tasks. No implicit thread, scheduler or async-io dependency is permitted.
+Linux, macOS and Windows share the cooperative task scheduler in
+async-lattice-core. The native Runtime owns the scheduler and reactor, while
+RuntimeHandle implements Clock, TaskSpawner and BackgroundExecutor. Task
+admission and wakes are thread-safe; each scheduler has exactly one driver.
 
-The portable scheduler lives in `async-lattice-core`. The Linux `Runtime`
-owns the scheduler and reactor, while `RuntimeHandle` implements `Clock`,
-`TaskSpawner` and `BackgroundExecutor`. Task admission and wakes are
-thread-safe, polling remains single-threaded, and shutdown drops pending
-futures. A bounded FIFO polling budget interleaves tasks with native I/O.
+The native ThreadPool starts a fixed number of drivers explicitly. Every
+worker has its own Runtime and native I/O registrations. A shared, non-owning
+handle selects a worker round-robin; a task stays on that worker. This retains
+the existing one-poller rule, avoids shared readiness ownership, and gives
+actual parallel polls. It does not provide work stealing or blocking jobs.
+Startup rolls back partial workers on failure, and shutdown signals all
+workers before joining any of them. The caller-driven Runtime and the
+dependency-free core do not start a worker implicitly.
 
 ## First release platform gate
 

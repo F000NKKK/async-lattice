@@ -61,9 +61,13 @@ module defines the shared retry contract. The reactor also provides monotonic de
 | `async-lattice-backend-native` | Shared reactor, waiters and timers |
 | `async-lattice` | Public facade, optional `native` feature |
 
-The native backends provide an explicit single-thread runtime with a portable
-FIFO task scheduler, native readiness and a shared monotonic timer queue.
-Multi-thread execution and a Windows IOCP completion backend remain future extensions.
+The native backends provide two explicit execution modes. Use the caller-driven
+single-thread Runtime for local work, or construct a ThreadPool with a nonzero
+worker count. Each pool worker owns its native reactor, FIFO scheduler and timer
+queue. The pool handle distributes tasks round-robin without migrating them.
+Use the worker-specific runtime handle when registering sockets. Shutdown
+cancels pending tasks and joins the workers. No work stealing or blocking-job
+pool is provided. A Windows IOCP completion backend remains a future extension.
 
 ### 🎯 Why Async Lattice?
 

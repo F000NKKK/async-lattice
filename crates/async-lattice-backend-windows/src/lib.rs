@@ -3,5 +3,6 @@
 #![warn(missing_docs)]
 
 pub use async_lattice_backend_native::{
-    EventWait, Reactor, Registered, Runtime, RuntimeHandle, SleepUntil,
+    EventWait, Reactor, Registered, Runtime, RuntimeHandle, SleepUntil, ThreadPool,
+    ThreadPoolHandle,
 };

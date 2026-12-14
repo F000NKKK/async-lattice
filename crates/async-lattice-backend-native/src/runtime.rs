@@ -31,7 +31,7 @@ pub struct Runtime {
 /// cannot keep the scheduler alive after its owning runtime is dropped.
 #[derive(Clone)]
 pub struct RuntimeHandle {
-    spawner: Spawner,
+    pub(crate) spawner: Spawner,
     reactor: Reactor,
 }
 
@@ -84,6 +84,31 @@ impl Runtime {
                 Duration::ZERO
             } else {
                 remaining
+            };
+            self.reactor.wait(timeout)?;
+        }
+    }
+
+    pub(crate) fn run_worker(
+        &mut self,
+        stopped: async_lattice_core::runtime::oneshot::Receiver<()>,
+    ) -> io::Result<()> {
+        // A stop or enqueued task wakes the reactor. The finite idle timeout
+        // is only a fallback and keeps time conversion portable.
+        const IDLE_WAIT: Duration = Duration::from_secs(60);
+        let waker = self.reactor.driver_waker();
+        let mut cx = Context::from_waker(&waker);
+        let mut stopped = async_lattice_core::pin!(stopped);
+        loop {
+            if stopped.as_mut().poll(&mut cx).is_ready() {
+                self.shutdown();
+                return Ok(());
+            }
+            self.scheduler.run_ready(POLL_BUDGET);
+            let timeout = if self.scheduler.has_ready() {
+                Duration::ZERO
+            } else {
+                IDLE_WAIT
             };
             self.reactor.wait(timeout)?;
         }

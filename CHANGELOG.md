@@ -6,6 +6,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Add an explicit native ThreadPool with independent workers, round-robin
+  task submission and cancellation on shutdown.
+
 - Added a typed monotonic `Clock` contract and strict `timeout_at` helper
   pairing clock and timer in one time domain. Expired operations do not
   register timers; concrete timer futures need no mandatory boxing.

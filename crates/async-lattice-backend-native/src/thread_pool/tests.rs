@@ -1,0 +1,137 @@
+use std::{
+    future::pending,
+    sync::mpsc,
+    time::{Duration, Instant},
+};
+
+use async_lattice_core::runtime::{scheduler::TaskStatus, timer::Clock};
+
+use super::*;
+
+const LIMIT: Duration = Duration::from_secs(5);
+
+#[test]
+fn jobs_execute_simultaneously_on_two_different_workers() {
+    let owner = ThreadPool::new(NonZeroUsize::new(2).unwrap()).unwrap();
+    let pool = owner.handle();
+    let (arrived, wait) = mpsc::channel();
+    let mut releases = Vec::new();
+    for _ in 0..2 {
+        let arrived = arrived.clone();
+        let (release, proceed) = mpsc::channel();
+        releases.push(release);
+        pool.spawn_task(async move {
+            arrived.send(thread::current().id()).unwrap();
+            // The test intentionally blocks polls, only long enough to show
+            // that a second poll can run at the same time on another worker.
+            proceed.recv_timeout(LIMIT).unwrap();
+        });
+    }
+    let first = wait.recv_timeout(LIMIT).unwrap();
+    let second = wait.recv_timeout(LIMIT).unwrap();
+    assert_ne!(first, second);
+    for release in releases {
+        release.send(()).unwrap();
+    }
+    owner.shutdown().unwrap();
+}
+
+#[test]
+fn worker_timers_and_shutdown_use_their_native_drivers() {
+    struct CountDrop(mpsc::Sender<thread::ThreadId>);
+    impl Drop for CountDrop {
+        fn drop(&mut self) {
+            let _ = self.0.send(thread::current().id());
+        }
+    }
+    let owner = ThreadPool::new(NonZeroUsize::new(2).unwrap()).unwrap();
+    let pool = owner.handle();
+    let (armed, started) = mpsc::channel();
+    let (dropped, drop_notice) = mpsc::channel();
+    let tasks = (0..2)
+        .map(|_| {
+            let handle = pool.next_worker().unwrap();
+            let clock = handle.clone();
+            let armed = armed.clone();
+            let dropped = dropped.clone();
+            handle.spawn_task(async move {
+                let _probe = CountDrop(dropped);
+                clock
+                    .sleep_until(Instant::now() + Duration::from_millis(10))
+                    .await;
+                armed.send(thread::current().id()).unwrap();
+                pending::<()>().await;
+            })
+        })
+        .collect::<Vec<_>>();
+    let a = started.recv_timeout(LIMIT).unwrap();
+    let b = started.recv_timeout(LIMIT).unwrap();
+    assert_ne!(a, b);
+    owner.shutdown().unwrap();
+    let closed = [
+        drop_notice.recv_timeout(LIMIT).unwrap(),
+        drop_notice.recv_timeout(LIMIT).unwrap(),
+    ];
+    assert!(closed.contains(&a) && closed.contains(&b));
+    assert!(
+        tasks
+            .iter()
+            .all(|task| task.status() == TaskStatus::Cancelled)
+    );
+    assert!(pool.next_worker().is_none());
+    assert_eq!(
+        pool.spawn_task(async { panic!("closed pool ran an unowned future") })
+            .status(),
+        TaskStatus::Cancelled
+    );
+}
+
+#[test]
+fn separate_workers_read_independent_loopback_udp_sockets() {
+    use std::{io::ErrorKind, net::UdpSocket};
+
+    let owner = ThreadPool::new(NonZeroUsize::new(2).unwrap()).unwrap();
+    let pool = owner.handle();
+    let sender = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let (arm, armed) = mpsc::channel();
+    let (complete, completed) = mpsc::channel();
+    let mut destinations = Vec::new();
+    for byte in [17, 91] {
+        let local = UdpSocket::bind("127.0.0.1:0").unwrap();
+        destinations.push((local.local_addr().unwrap(), byte));
+        local.set_nonblocking(true).unwrap();
+        let worker = pool.next_worker().unwrap();
+        let socket = worker.reactor().register(local).unwrap();
+        let (arm, complete) = (arm.clone(), complete.clone());
+        worker.spawn_task(async move {
+            let mut arm = Some(arm);
+            let mut buffer = [0; 8];
+            let length = socket
+                .read_with(|socket| {
+                    let result = socket.recv(&mut buffer);
+                    if matches!(&result, Err(error) if error.kind() == ErrorKind::WouldBlock)
+                        && let Some(arm) = arm.take()
+                    {
+                        arm.send(()).unwrap();
+                    }
+                    result
+                })
+                .await
+                .unwrap();
+            assert_eq!(length, 1);
+            complete.send((buffer[0], thread::current().id())).unwrap();
+        });
+    }
+    armed.recv_timeout(LIMIT).unwrap();
+    armed.recv_timeout(LIMIT).unwrap();
+    for (address, byte) in destinations {
+        assert_eq!(sender.send_to(&[byte], address).unwrap(), 1);
+    }
+    let a = completed.recv_timeout(LIMIT).unwrap();
+    let b = completed.recv_timeout(LIMIT).unwrap();
+    assert_ne!(a.1, b.1);
+    let mut received = [a.0, b.0];
+    received.sort_unstable();
+    assert_eq!(received, [17, 91]);
+    owner.shutdown().unwrap();
+}
