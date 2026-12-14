@@ -28,3 +28,7 @@ async-lattice-backend-darwin = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 async-lattice-backend-windows = { workspace = true, optional = true }
+
+[[example]]
+name = "native_modes_bench"
+required-features = ["native"]

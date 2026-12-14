@@ -213,3 +213,16 @@ cargo test --workspace --all-features
 ## 📄 License
 
 Licensed under the [Mozilla Public License 2.0](LICENSE).
+
+## Runtime mode measurement
+
+Run the same CPU and timer batches in serial sync mode, on one async worker,
+and on the native pool:
+
+```sh
+cargo run --release -p async-lattice --features native --example native_modes_bench -- 4
+```
+
+The example rotates mode order, checks results, and reports medians and
+p10–p90 across 11 samples without counting runtime startup. It does not
+benchmark DNS resolvers or TUN/TAP throughput.
