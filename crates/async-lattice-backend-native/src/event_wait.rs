@@ -50,7 +50,10 @@ impl Completion {
     }
 
     fn take_waker(&self) -> Option<Waker> {
-        self.waker.lock().unwrap_or_else(PoisonError::into_inner).take()
+        self.waker
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
     }
 }
 
@@ -71,7 +74,11 @@ impl EventWaits {
     }
 
     fn remove(&self, token: u64) {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner).1.remove(&token);
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .1
+            .remove(&token);
     }
 
     pub(crate) fn dispatch(&self) -> usize {
@@ -165,13 +172,8 @@ impl Reactor {
         });
         // SAFETY: the context is stable in its Box, and the callback ABI
         // matches TP_WAIT_CALLBACK. The wait is not yet armed.
-        let raw = unsafe {
-            CreateThreadpoolWait(
-                completed,
-                (&raw mut *context).cast(),
-                ptr::null_mut(),
-            )
-        };
+        let raw =
+            unsafe { CreateThreadpoolWait(completed, (&raw mut *context).cast(), ptr::null_mut()) };
         let Some(wait) = NonNull::new(raw) else {
             let error = io::Error::last_os_error();
             self.0.event_waits.remove(token);

@@ -4,17 +4,17 @@
 #![cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 #![warn(missing_docs)]
 
+#[cfg(windows)]
+mod event_wait;
 mod poller;
 mod reactor;
 mod runtime;
 mod source;
 mod timer;
-#[cfg(windows)]
-mod event_wait;
 
+#[cfg(windows)]
+pub use event_wait::EventWait;
 pub use reactor::Reactor;
 pub use runtime::{Runtime, RuntimeHandle};
 pub use source::Registered;
 pub use timer::SleepUntil;
-#[cfg(windows)]
-pub use event_wait::EventWait;
