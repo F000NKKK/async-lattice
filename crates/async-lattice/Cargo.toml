@@ -12,6 +12,10 @@ readme = "README.md"
 default = []
 test-support = ["async-lattice-core/test-support"]
 native = ["dep:async-lattice-backend-linux"]
+# Windows and macOS currently expose portable contracts only.
+linux = ["native"]
+windows = []
+macos = []
 
 [dependencies]
 async-lattice-core.workspace = true
