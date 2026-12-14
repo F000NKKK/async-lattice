@@ -1,5 +1,9 @@
 # AGENTS.md
 
+## Shared engineering standard
+
+Read [RULES.md](RULES.md) before any change. It defines the common Lattice / Materia architecture, borrowing-first ownership, zero-copy memory paths, performance evidence, and documentation conventions. Retain the repository-specific workflow and resolve conflicts explicitly. The standard does not authorize an API break or a release.
+
 Entry point for coding agents working in the `async-lattice` repository.
 
 ## What this repository is
