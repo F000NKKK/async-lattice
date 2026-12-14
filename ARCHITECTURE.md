@@ -38,3 +38,42 @@ nonblocking wake socket and owned socket snapshots. The common backend
 shares waiters, timers and the scheduler, not platform syscall bindings.
 WSAPoll scans active sockets; a completion-based IOCP backend is a future
 performance extension. Windows and macOS Transport remain release gates.
+
+## Cross-layer buffer ownership
+
+Lattice targets end-to-end ownership transfer of byte storage across native
+I/O, Ethernet/VLAN, IP, TCP/UDP, QUIC, TLS, HTTP and DNS. A protocol layer
+must not materialize an owned copy merely to pass unchanged bytes onward.
+This is a user-space architectural target, not a claim that every OS or
+cryptographic implementation already provides zero-copy I/O.
+
+- Storage owners (vectors, slab leases, or native receive allocations)
+  move across asynchronous boundaries. Ownership retains the underlying
+  storage until the last consumer or outstanding I/O has finished.
+- `async_lattice::io::OwnedBuffer<B>` is the initial dependency-free
+  move-only range adapter. It accepts existing owners and narrows a view
+  without copying. It is not a new allocator or a mandatory refcount.
+- Pure wire codecs continue accepting borrowed slices. They do not need
+  to depend on a particular pool, executor or storage owner.
+- Socket providers must evolve toward bounded receive destinations and
+  explicit ownership return on completion, error and cancellation.
+  Transmit paths should support borrowed or owned segments and native
+  scatter/gather where available, without flattening unchanged payloads.
+- TCP is a stream: one receive buffer may contain multiple messages and
+  one message may span multiple buffers. The eventual ownership contract
+  must support segmented messages and shared immutable leases when
+  necessary, while keeping the exclusive single-owner fast path.
+- TLS and QUIC transform bytes. Prefer in-place authenticated encryption
+  and decryption when the selected provider permits it; otherwise use
+  bounded reusable destination storage. HPACK, compression, reassembly
+  and kernel/user-space transfer may require separate storage or copies.
+  These boundaries must be explicit, not disguised as zero-copy.
+- Limits and backpressure follow storage ownership, including cancellation
+  and partial I/O. No borrowed view may outlive its allocation.
+
+Migration is incremental: unify revision pins across dependent repositories,
+then introduce owned-buffer I/O and pooled receive paths, integrate stream
+and packet codecs, and migrate HTTP/DNS/QUIC message ownership. Keep existing
+APIs as compatibility adapters until the new path is verified. Measure
+allocation counts, copied bytes, throughput and latency; pointer-identity
+and lease-release tests guard the unchanged-byte handoff.
