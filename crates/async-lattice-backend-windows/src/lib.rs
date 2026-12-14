@@ -1,5 +1,5 @@
-//! Native Windows WSAPoll readiness backend.
+//! Native Windows socket readiness and system event waits.
 #![cfg(target_os = "windows")]
 #![warn(missing_docs)]
 
-pub use async_lattice_backend_native::{Reactor, Registered, Runtime, RuntimeHandle, SleepUntil};
+pub use async_lattice_backend_native::{EventWait, Reactor, Registered, Runtime, RuntimeHandle, SleepUntil};

@@ -46,6 +46,8 @@ pub(crate) struct State {
 pub(crate) struct Inner {
     poller: Poller,
     state: Mutex<State>,
+    #[cfg(windows)]
+    pub(crate) event_waits: crate::event_wait::EventWaits,
 }
 
 impl Inner {
@@ -144,6 +146,8 @@ impl Reactor {
     pub fn new() -> io::Result<Self> {
         Ok(Self(Arc::new(Inner {
             poller: Poller::new()?,
+            #[cfg(windows)]
+            event_waits: crate::event_wait::EventWaits::default(),
             state: Mutex::new(State {
                 next: 1,
                 entries: HashMap::new(),
@@ -208,6 +212,8 @@ impl Reactor {
     /// inside an asynchronous operation. One driver may wait at a time.
     pub fn wait(&self, timeout: Duration) -> io::Result<usize> {
         let expired = self.0.dispatch_timers();
+        #[cfg(windows)]
+        let expired = expired + self.0.event_waits.dispatch();
         let timeout = if expired != 0 {
             Duration::ZERO
         } else {
@@ -230,6 +236,8 @@ impl Reactor {
                 self.0.dispatch(event.token, event.flags);
             }
         }
+        #[cfg(windows)]
+        let count = count + self.0.event_waits.dispatch();
         Ok(expired + count + self.0.dispatch_timers())
     }
 
