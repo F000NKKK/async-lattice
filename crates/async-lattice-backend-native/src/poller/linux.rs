@@ -62,7 +62,8 @@ impl Poller {
             u64: token,
         };
         // SAFETY: the source owns fd and event storage is valid.
-        if unsafe { libc::epoll_ctl(self.epoll.as_raw_fd(), operation, *fd, &raw mut event) } == -1 {
+        if unsafe { libc::epoll_ctl(self.epoll.as_raw_fd(), operation, *fd, &raw mut event) } == -1
+        {
             return Err(io::Error::last_os_error());
         }
         *installed = wanted;

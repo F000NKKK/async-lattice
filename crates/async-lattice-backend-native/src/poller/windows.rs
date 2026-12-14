@@ -83,7 +83,10 @@ impl Poller {
         let snapshot: Vec<_> = {
             let active = self.active.lock().unwrap_or_else(PoisonError::into_inner);
             active
-                .range((std::ops::Bound::Excluded(cursor), std::ops::Bound::Unbounded))
+                .range((
+                    std::ops::Bound::Excluded(cursor),
+                    std::ops::Bound::Unbounded,
+                ))
                 .chain(active.range(..=cursor))
                 .map(|(&token, (handle, flags))| (token, handle.clone(), *flags))
                 .collect()

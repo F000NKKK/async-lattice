@@ -29,7 +29,9 @@ fn cancellation_and_readiness_on_real_winsock_socket() {
             async_lattice_core::join!(
                 async {
                     let mut data = [0; 1];
-                    socket.read_with(|socket| socket.recv_from(&mut data)).await?;
+                    socket
+                        .read_with(|socket| socket.recv_from(&mut data))
+                        .await?;
                     Ok::<_, std::io::Error>(data[0])
                 },
                 async {
