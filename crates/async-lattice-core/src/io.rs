@@ -161,6 +161,44 @@ impl<B: AsRef<[u8]>> AsRef<[u8]> for SharedBuffer<B> {
     }
 }
 
+/// A storage range with exclusive ownership until sharing is necessary.
+#[derive(Debug)]
+pub enum BufferSegment<B> {
+    /// An exclusive storage owner, with no reference-count allocation.
+    Owned(OwnedBuffer<B>),
+    /// An immutable range sharing storage with another message.
+    Shared(SharedBuffer<B>),
+}
+
+impl<B: AsRef<[u8]>> BufferSegment<B> {
+    /// Moves an existing storage owner into an exclusive segment.
+    pub fn new(owner: B) -> Self {
+        Self::Owned(OwnedBuffer::new(owner))
+    }
+
+    /// Visible bytes in this segment.
+    pub fn len(&self) -> usize {
+        match self {
+            Self::Owned(buffer) => buffer.len(),
+            Self::Shared(buffer) => buffer.len(),
+        }
+    }
+
+    /// Whether the segment contains no visible bytes.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+impl<B: AsRef<[u8]>> AsRef<[u8]> for BufferSegment<B> {
+    fn as_ref(&self) -> &[u8] {
+        match self {
+            Self::Owned(buffer) => buffer.as_ref(),
+            Self::Shared(buffer) => buffer.as_ref(),
+        }
+    }
+}
+
 /// A logical byte sequence spanning independently owned storage regions.
 ///
 /// Only segment metadata is allocated. Whole segments move between
@@ -168,7 +206,7 @@ impl<B: AsRef<[u8]>> AsRef<[u8]> for SharedBuffer<B> {
 /// The limits bound bytes and segment count independently.
 #[derive(Debug)]
 pub struct SegmentedBuffer<B> {
-    segments: VecDeque<SharedBuffer<B>>,
+    segments: VecDeque<BufferSegment<B>>,
     len: usize,
     max_bytes: usize,
     max_segments: usize,
@@ -202,7 +240,7 @@ impl<B: AsRef<[u8]>> SegmentedBuffer<B> {
 
     /// Appends a storage lease, returning it unchanged if limits are exceeded.
     /// Empty segments are released immediately.
-    pub fn push(&mut self, segment: SharedBuffer<B>) -> Result<(), SharedBuffer<B>> {
+    pub fn push(&mut self, segment: BufferSegment<B>) -> Result<(), BufferSegment<B>> {
         if segment.is_empty() {
             return Ok(());
         }
@@ -235,12 +273,15 @@ impl<B: AsRef<[u8]>> SegmentedBuffer<B> {
                     .push_back(self.segments.pop_front().expect("nonempty sequence"));
                 remaining -= front_len;
             } else {
-                let part = self
-                    .segments
-                    .front_mut()
-                    .expect("nonempty sequence")
-                    .split_to(remaining)?;
-                prefix.segments.push_back(part);
+                let segment = self.segments.pop_front().expect("nonempty sequence");
+                let mut shared = match segment {
+                    BufferSegment::Owned(buffer) => SharedBuffer::from_owned(buffer),
+                    BufferSegment::Shared(buffer) => buffer,
+                };
+                // remaining is strictly smaller than this segment's length.
+                let part = shared.split_to(remaining).expect("validated split");
+                prefix.segments.push_back(BufferSegment::Shared(part));
+                self.segments.push_front(BufferSegment::Shared(shared));
                 remaining = 0;
             }
         }
@@ -250,7 +291,7 @@ impl<B: AsRef<[u8]>> SegmentedBuffer<B> {
     }
 
     /// Removes one complete leading storage view.
-    pub fn pop_front(&mut self) -> Option<SharedBuffer<B>> {
+    pub fn pop_front(&mut self) -> Option<BufferSegment<B>> {
         let segment = self.segments.pop_front()?;
         self.len -= segment.len();
         Some(segment)
@@ -269,7 +310,7 @@ impl<B: AsRef<[u8]>> SegmentedBuffer<B> {
 
 /// A forward-only cursor over discontiguous initialized byte ranges.
 pub struct BufferCursor<'a, B> {
-    segments: &'a VecDeque<SharedBuffer<B>>,
+    segments: &'a VecDeque<BufferSegment<B>>,
     index: usize,
     offset: usize,
     remaining: usize,
@@ -392,9 +433,9 @@ pub async fn write_all<W: AsyncWrite + ?Sized>(
 
 /// Writes all ranges in order without merging their payloads.
 ///
-/// Advances the caller's slice descriptors on partial writes. On error
-/// they describe the unwritten suffix of the successfully reported bytes;
-/// cancellation may still leave an unreported prefix on the transport.
+/// Advances local slice descriptors on partial writes. The supplied
+/// descriptors may be modified; after error or cancellation the caller
+/// must not retry the entire original list as if nothing was written.
 pub async fn write_all_vectored<W: AsyncWrite + ?Sized>(
     writer: &mut W,
     mut buffers: &mut [io::IoSlice<'_>],
@@ -537,12 +578,12 @@ mod tests {
         let first_ptr = first.as_ptr();
         let second_ptr = second.as_ptr();
         let mut input = SegmentedBuffer::new(32, 4);
-        input.push(SharedBuffer::new(first)).unwrap();
-        input.push(SharedBuffer::new(second)).unwrap();
+        input.push(BufferSegment::new(first)).unwrap();
+        input.push(BufferSegment::new(second)).unwrap();
 
         assert!(input.split_to(11).is_err());
         assert_eq!(input.len(), 10);
-        let message = input.split_to(6).unwrap();
+        let mut message = input.split_to(6).unwrap();
         let mut chunks = message.chunks();
         assert_eq!(chunks.next().unwrap().as_ptr(), first_ptr);
         let chunk = chunks.next().unwrap();
@@ -554,16 +595,27 @@ mod tests {
             input.chunks().next().unwrap().as_ptr(),
             second_ptr.wrapping_add(3)
         );
-        assert_eq!(input.pop_front().unwrap().as_ref(), b"NEXT");
+        drop(chunks);
+        assert!(matches!(
+            message.pop_front(),
+            Some(BufferSegment::Owned(_))
+        ));
+        assert!(matches!(
+            message.pop_front(),
+            Some(BufferSegment::Shared(_))
+        ));
+        let suffix = input.pop_front().unwrap();
+        assert_eq!(suffix.as_ref(), b"NEXT");
+        assert!(matches!(suffix, BufferSegment::Shared(_)));
         assert!(input.is_empty());
     }
 
     #[test]
     fn cursor_reads_across_segments_without_flattening() {
         let mut input = SegmentedBuffer::new(4, 2);
-        input.push(SharedBuffer::new(vec![0x12])).unwrap();
-        input.push(SharedBuffer::new(vec![0x34, 0x56])).unwrap();
-        let rejected = input.push(SharedBuffer::new(vec![0x78])).unwrap_err();
+        input.push(BufferSegment::new(vec![0x12])).unwrap();
+        input.push(BufferSegment::new(vec![0x34, 0x56])).unwrap();
+        let rejected = input.push(BufferSegment::new(vec![0x78])).unwrap_err();
         assert_eq!(rejected.as_ref(), &[0x78]);
         let mut cursor = input.cursor();
         assert_eq!(cursor.read_u16_be(), Some(0x1234));
