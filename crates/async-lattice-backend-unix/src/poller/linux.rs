@@ -62,10 +62,7 @@ impl Poller {
             u64: token,
         };
         // SAFETY: the source owns fd and event storage is valid.
-        if unsafe {
-            libc::epoll_ctl(self.epoll.as_raw_fd(), operation, fd, &raw mut event)
-        } == -1
-        {
+        if unsafe { libc::epoll_ctl(self.epoll.as_raw_fd(), operation, fd, &raw mut event) } == -1 {
             return Err(io::Error::last_os_error());
         }
         *installed = wanted;
@@ -100,8 +97,7 @@ impl Poller {
             let terminal = flags & (libc::EPOLLERR | libc::EPOLLHUP) != 0;
             *item = Event {
                 token,
-                flags: u8::from(terminal || flags & (libc::EPOLLIN | libc::EPOLLRDHUP) != 0)
-                    * READ
+                flags: u8::from(terminal || flags & (libc::EPOLLIN | libc::EPOLLRDHUP) != 0) * READ
                     + u8::from(terminal || flags & libc::EPOLLOUT != 0) * WRITE,
             };
         }
@@ -112,7 +108,8 @@ impl Poller {
         let value = 1u64;
         // SAFETY: valid eventfd and an eight-byte initialized input.
         loop {
-            let result = unsafe { libc::write(self.wake.as_raw_fd(), (&raw const value).cast(), 8) };
+            let result =
+                unsafe { libc::write(self.wake.as_raw_fd(), (&raw const value).cast(), 8) };
             if result >= 0 || io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
                 break;
             }

@@ -57,7 +57,10 @@ impl Inner {
         if entry.write.is_some() {
             wanted |= WRITE;
         }
-        if let Err(error) = self.poller.update(token, entry.fd, &mut entry.installed, wanted) {
+        if let Err(error) = self
+            .poller
+            .update(token, entry.fd, &mut entry.installed, wanted)
+        {
             entry.error = Some(error.raw_os_error().unwrap_or(libc::EIO));
             return Err(error);
         }

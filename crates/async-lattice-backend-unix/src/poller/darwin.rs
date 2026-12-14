@@ -45,7 +45,14 @@ impl Poller {
         loop {
             // SAFETY: valid owned queue and one initialized change record.
             let result = unsafe {
-                libc::kevent(self.queue.as_raw_fd(), &event, 1, ptr::null_mut(), 0, ptr::null())
+                libc::kevent(
+                    self.queue.as_raw_fd(),
+                    &event,
+                    1,
+                    ptr::null_mut(),
+                    0,
+                    ptr::null(),
+                )
             };
             if result >= 0 {
                 return Ok(());
@@ -71,7 +78,11 @@ impl Poller {
                 continue;
             }
             let adding = wanted & bit != 0;
-            let flags = if adding { libc::EV_ADD } else { libc::EV_DELETE };
+            let flags = if adding {
+                libc::EV_ADD
+            } else {
+                libc::EV_DELETE
+            };
             self.change(event(fd as usize, filter, flags, 0, token))?;
             if adding {
                 *installed |= bit;
