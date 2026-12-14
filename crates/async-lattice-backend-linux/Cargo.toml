@@ -8,6 +8,8 @@ repository.workspace = true
 description = "Caller-driven native epoll readiness backend for Async Lattice."
 
 [target.'cfg(target_os = "linux")'.dependencies]
+async-lattice-backend-unix.workspace = true
+
+[dev-dependencies]
 async-lattice-platform.workspace = true
 async-lattice-core.workspace = true
-libc = "0.2.189"

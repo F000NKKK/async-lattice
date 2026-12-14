@@ -96,7 +96,7 @@ impl Future for SleepUntil<'_> {
         drop(state);
         self.token = Some(token);
         drop(old);
-        // Interrupt an epoll wait based on the previous earliest deadline.
+        // Interrupt a native wait based on the previous earliest deadline.
         if earlier {
             reactor.wake_by_ref();
         }

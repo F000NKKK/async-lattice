@@ -1,14 +1,5 @@
-//! Native Linux epoll/eventfd reactor. Applications explicitly drive it;
-//! this crate never starts a thread or chooses an executor.
+//! Native Linux epoll/eventfd backend for Async Lattice.
 #![cfg(target_os = "linux")]
 #![warn(missing_docs)]
 
-mod reactor;
-mod runtime;
-mod source;
-mod timer;
-
-pub use reactor::Reactor;
-pub use runtime::{Runtime, RuntimeHandle};
-pub use source::Registered;
-pub use timer::SleepUntil;
+pub use async_lattice_backend_unix::{Reactor, Registered, Runtime, RuntimeHandle, SleepUntil};

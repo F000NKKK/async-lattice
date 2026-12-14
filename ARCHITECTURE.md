@@ -16,3 +16,18 @@ owns the scheduler and reactor, while `RuntimeHandle` implements `Clock`,
 `TaskSpawner` and `BackgroundExecutor`. Task admission and wakes are
 thread-safe, polling remains single-threaded, and shutdown drops pending
 futures. A bounded FIFO polling budget interleaves tasks with native I/O.
+
+## First release platform gate
+
+The first published native Async and Transport packages require Linux,
+Windows and macOS support with the same public provider contracts.
+A platform selector alone is not evidence of support. Each platform
+must run real loopback TCP and UDP, readiness cancellation, independent
+read/write waiters, monotonic deadlines, scheduler wakeups, and teardown
+tests on that operating system. No implicit executor or blocking socket
+fallback is accepted.
+
+Linux uses epoll/eventfd. macOS uses kqueue/EVFILT_USER. Both share the
+Unix readiness bookkeeping, waiter lifecycle, timer queue and runtime.
+Windows needs its own native readiness/completion driver, not a Unix
+emulation. Windows Transport and macOS Transport are release blockers.

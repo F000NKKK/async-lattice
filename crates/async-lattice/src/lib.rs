@@ -11,3 +11,7 @@ pub use async_lattice_platform::readiness;
 /// Native Linux readiness backend, available with the `native` feature.
 #[cfg(all(feature = "native", target_os = "linux"))]
 pub use async_lattice_backend_linux as native;
+
+/// Native macOS readiness backend, available with the `macos` or `native` feature.
+#[cfg(all(feature = "native", target_os = "macos"))]
+pub use async_lattice_backend_darwin as native;

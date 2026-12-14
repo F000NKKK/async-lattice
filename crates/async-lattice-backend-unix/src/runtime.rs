@@ -17,7 +17,7 @@ use crate::Reactor;
 
 const POLL_BUDGET: usize = 64;
 
-/// An explicitly owned, single-thread cooperative Linux runtime.
+/// An explicitly owned, single-thread cooperative native runtime.
 ///
 /// Creating it starts no thread. The calling thread drives the root future,
 /// scheduled tasks, I/O and timers together. Background tasks remain owned

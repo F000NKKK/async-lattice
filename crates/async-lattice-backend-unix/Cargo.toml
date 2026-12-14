@@ -1,0 +1,13 @@
+[package]
+name = "async-lattice-backend-unix"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Shared native Unix readiness driver for Async Lattice."
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+async-lattice-platform.workspace = true
+async-lattice-core.workspace = true
+libc = "0.2.189"

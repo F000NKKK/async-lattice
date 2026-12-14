@@ -2,7 +2,7 @@ use std::{
     collections::{BTreeMap, HashMap},
     future::Future,
     io,
-    os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd, RawFd},
+    os::fd::{AsFd, AsRawFd, RawFd},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     task::{Context, Poll, Wake, Waker},
     time::{Duration, Instant},
@@ -10,13 +10,16 @@ use std::{
 
 use async_lattice_platform::readiness::Interest;
 
-use crate::Registered;
+use crate::{
+    Registered,
+    poller::{Event, Poller, READ, WRITE},
+};
 
 pub(crate) struct Entry {
     pub(crate) fd: RawFd,
     pub(crate) read: Option<Waker>,
     pub(crate) write: Option<Waker>,
-    pub(crate) installed: bool,
+    pub(crate) installed: u8,
     pub(crate) error: Option<i32>,
 }
 
@@ -37,8 +40,7 @@ pub(crate) struct State {
 }
 
 pub(crate) struct Inner {
-    epoll: OwnedFd,
-    wake: OwnedFd,
+    poller: Poller,
     state: Mutex<State>,
 }
 
@@ -48,35 +50,17 @@ impl Inner {
     }
 
     pub(crate) fn update(&self, token: u64, entry: &mut Entry) -> io::Result<()> {
-        let mut flags = 0;
+        let mut wanted = 0;
         if entry.read.is_some() {
-            flags |= libc::EPOLLIN | libc::EPOLLRDHUP;
+            wanted |= READ;
         }
         if entry.write.is_some() {
-            flags |= libc::EPOLLOUT;
+            wanted |= WRITE;
         }
-        if flags == 0 && !entry.installed {
-            return Ok(());
-        }
-        let operation = match (entry.installed, flags == 0) {
-            (true, true) => libc::EPOLL_CTL_DEL,
-            (true, false) => libc::EPOLL_CTL_MOD,
-            (false, _) => libc::EPOLL_CTL_ADD,
-        };
-        let mut event = libc::epoll_event {
-            events: flags as u32,
-            u64: token,
-        };
-        // SAFETY: the registered source owns the live descriptor; epoll and
-        // event storage remain valid throughout the call. DEL ignores event.
-        let result =
-            unsafe { libc::epoll_ctl(self.epoll.as_raw_fd(), operation, entry.fd, &raw mut event) };
-        if result == -1 {
-            let error = io::Error::last_os_error();
+        if let Err(error) = self.poller.update(token, entry.fd, &mut entry.installed, wanted) {
             entry.error = Some(error.raw_os_error().unwrap_or(libc::EIO));
             return Err(error);
         }
-        entry.installed = flags != 0;
         Ok(())
     }
 
@@ -115,19 +99,17 @@ impl Inner {
         }
     }
 
-    fn dispatch(&self, token: u64, flags: u32) {
+    fn dispatch(&self, token: u64, flags: u8) {
         let mut state = self.lock();
         let Some(entry) = state.entries.get_mut(&token) else {
             return;
         };
-        let flags = flags as i32;
-        let terminal = flags & (libc::EPOLLERR | libc::EPOLLHUP) != 0;
-        let mut read = if terminal || flags & (libc::EPOLLIN | libc::EPOLLRDHUP) != 0 {
+        let mut read = if flags & READ != 0 {
             entry.read.take()
         } else {
             None
         };
-        let mut write = if terminal || flags & libc::EPOLLOUT != 0 {
+        let mut write = if flags & WRITE != 0 {
             entry.write.take()
         } else {
             None
@@ -146,35 +128,15 @@ impl Inner {
     }
 }
 
-/// A cloneable handle to an explicitly driven Linux readiness reactor.
+/// A cloneable handle to an explicitly driven Unix readiness reactor.
 #[derive(Clone)]
 pub struct Reactor(pub(crate) Arc<Inner>);
 
 impl Reactor {
-    /// Creates the epoll and wake descriptors without starting a worker.
+    /// Creates the native poller and wake source without starting a worker.
     pub fn new() -> io::Result<Self> {
-        // SAFETY: successful calls return newly owned descriptors.
-        let epoll = owned(unsafe { libc::epoll_create1(libc::EPOLL_CLOEXEC) })?;
-        let wake = owned(unsafe { libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK) })?;
-        let mut event = libc::epoll_event {
-            events: libc::EPOLLIN as u32,
-            u64: 0,
-        };
-        // SAFETY: both owned descriptors and event storage are valid.
-        if unsafe {
-            libc::epoll_ctl(
-                epoll.as_raw_fd(),
-                libc::EPOLL_CTL_ADD,
-                wake.as_raw_fd(),
-                &raw mut event,
-            )
-        } == -1
-        {
-            return Err(io::Error::last_os_error());
-        }
         Ok(Self(Arc::new(Inner {
-            epoll,
-            wake,
+            poller: Poller::new()?,
             state: Mutex::new(State {
                 next: 1,
                 entries: HashMap::new(),
@@ -199,7 +161,7 @@ impl Reactor {
                 fd,
                 read: None,
                 write: None,
-                installed: false,
+                installed: 0,
                 error: None,
             },
         );
@@ -229,38 +191,18 @@ impl Reactor {
                     timeout.min(deadline.saturating_duration_since(Instant::now()))
                 })
         };
-        // Round up: sub-millisecond deadlines must not busy-spin.
-        let milliseconds = timeout.as_nanos().div_ceil(1_000_000).min(i32::MAX as u128) as i32;
-        let mut events = [libc::epoll_event { events: 0, u64: 0 }; 64];
-        // SAFETY: the buffer contains 64 initialized event records.
-        let count = unsafe {
-            libc::epoll_wait(
-                self.0.epoll.as_raw_fd(),
-                events.as_mut_ptr(),
-                events.len() as i32,
-                milliseconds,
-            )
+        let mut events = [Event::default(); 64];
+        let count = match self.0.poller.wait(timeout, &mut events) {
+            Ok(count) => count,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => 0,
+            Err(error) => return Err(error),
         };
-        if count == -1 {
-            let error = io::Error::last_os_error();
-            if error.kind() == io::ErrorKind::Interrupted {
-                return Ok(expired + self.0.dispatch_timers());
-            }
-            return Err(error);
-        }
-        for event in &events[..count as usize] {
-            let token = event.u64;
-            if token == 0 {
-                let mut value = 0u64;
-                // SAFETY: eventfd reads exactly eight initialized bytes.
-                unsafe {
-                    libc::read(self.0.wake.as_raw_fd(), (&raw mut value).cast(), 8);
-                }
-            } else {
-                self.0.dispatch(token, event.events);
+        for event in &events[..count] {
+            if event.token != 0 {
+                self.0.dispatch(event.token, event.flags);
             }
         }
-        Ok(expired + count as usize + self.0.dispatch_timers())
+        Ok(expired + count + self.0.dispatch_timers())
     }
 
     /// Drives one root future on this thread until it completes or reaches
@@ -295,24 +237,6 @@ impl Wake for Inner {
     }
 
     fn wake_by_ref(self: &Arc<Self>) {
-        let value = 1u64;
-        // SAFETY: valid eventfd and an eight-byte initialized input. A full
-        // nonblocking counter already represents a pending wake.
-        loop {
-            let result =
-                unsafe { libc::write(self.wake.as_raw_fd(), (&raw const value).cast(), 8) };
-            if result >= 0 || io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
-                break;
-            }
-        }
-    }
-}
-
-fn owned(fd: RawFd) -> io::Result<OwnedFd> {
-    if fd < 0 {
-        Err(io::Error::last_os_error())
-    } else {
-        // SAFETY: callers transfer a new descriptor returned by the kernel.
-        Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+        self.poller.wake();
     }
 }
