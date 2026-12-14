@@ -1,6 +1,6 @@
 //! Runtime-independent stream I/O with borrowed buffers and concrete futures.
 
-use std::{fmt, future::Future, io, ops::Range};
+use std::{collections::VecDeque, fmt, future::Future, io, ops::Range, sync::Arc};
 
 /// An invalid byte range relative to the current buffer view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,6 +82,249 @@ impl<B: AsRef<[u8]>> AsRef<[u8]> for OwnedBuffer<B> {
 impl<B: AsRef<[u8]> + AsMut<[u8]>> AsMut<[u8]> for OwnedBuffer<B> {
     fn as_mut(&mut self) -> &mut [u8] {
         &mut self.owner.as_mut()[self.range.clone()]
+    }
+}
+
+/// Immutable, independently owned range of shared byte storage.
+///
+/// Sharing allocates one reference-counted owner, not a copy of the bytes.
+/// Range splits share that owner until every range has been released.
+#[derive(Debug)]
+pub struct SharedBuffer<B> {
+    owner: Arc<B>,
+    range: Range<usize>,
+}
+
+impl<B> Clone for SharedBuffer<B> {
+    fn clone(&self) -> Self {
+        Self {
+            owner: Arc::clone(&self.owner),
+            range: self.range.clone(),
+        }
+    }
+}
+
+impl<B: AsRef<[u8]>> SharedBuffer<B> {
+    /// Shares an existing exclusive view without copying its contents.
+    pub fn from_owned(buffer: OwnedBuffer<B>) -> Self {
+        let (owner, range) = buffer.into_parts();
+        Self {
+            owner: Arc::new(owner),
+            range,
+        }
+    }
+
+    /// Shares the entire initialized region of an existing storage owner.
+    pub fn new(owner: B) -> Self {
+        Self::from_owned(OwnedBuffer::new(owner))
+    }
+
+    /// Number of visible bytes.
+    pub fn len(&self) -> usize {
+        self.range.len()
+    }
+
+    /// Whether this range is empty.
+    pub fn is_empty(&self) -> bool {
+        self.range.is_empty()
+    }
+
+    /// Detaches a prefix without moving or copying bytes.
+    /// Invalid lengths leave the original view unchanged.
+    pub fn split_to(&mut self, len: usize) -> Result<Self, BufferRangeError> {
+        if len > self.len() {
+            return Err(BufferRangeError);
+        }
+        let end = self.range.start + len;
+        let prefix = Self {
+            owner: Arc::clone(&self.owner),
+            range: self.range.start..end,
+        };
+        self.range.start = end;
+        Ok(prefix)
+    }
+
+    /// Recovers exclusive ownership if no other shared views remain.
+    /// On failure returns the unchanged shared view.
+    pub fn try_into_owned(self) -> Result<OwnedBuffer<B>, Self> {
+        let Self { owner, range } = self;
+        match Arc::try_unwrap(owner) {
+            Ok(owner) => Ok(OwnedBuffer { owner, range }),
+            Err(owner) => Err(Self { owner, range }),
+        }
+    }
+}
+
+impl<B: AsRef<[u8]>> AsRef<[u8]> for SharedBuffer<B> {
+    fn as_ref(&self) -> &[u8] {
+        &self.owner.as_ref().as_ref()[self.range.clone()]
+    }
+}
+
+/// A logical byte sequence spanning independently owned storage regions.
+///
+/// Only segment metadata is allocated. Whole segments move between
+/// sequences; a split inside a segment shares its existing owner.
+/// The limits bound bytes and segment count independently.
+#[derive(Debug)]
+pub struct SegmentedBuffer<B> {
+    segments: VecDeque<SharedBuffer<B>>,
+    len: usize,
+    max_bytes: usize,
+    max_segments: usize,
+}
+
+impl<B: AsRef<[u8]>> SegmentedBuffer<B> {
+    /// Creates an empty sequence with explicit resource limits.
+    pub fn new(max_bytes: usize, max_segments: usize) -> Self {
+        Self {
+            segments: VecDeque::new(),
+            len: 0,
+            max_bytes,
+            max_segments,
+        }
+    }
+
+    /// Total logical byte length.
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// Whether there are no visible bytes.
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Number of retained nonempty segments.
+    pub fn segment_count(&self) -> usize {
+        self.segments.len()
+    }
+
+    /// Appends a storage lease, returning it unchanged if limits are exceeded.
+    /// Empty segments are released immediately.
+    pub fn push(&mut self, segment: SharedBuffer<B>) -> Result<(), SharedBuffer<B>> {
+        if segment.is_empty() {
+            return Ok(());
+        }
+        if segment.len() > self.max_bytes - self.len
+            || self.segments.len() == self.max_segments
+        {
+            return Err(segment);
+        }
+        self.len += segment.len();
+        self.segments.push_back(segment);
+        Ok(())
+    }
+
+    /// Borrows every segment in logical order without flattening.
+    pub fn chunks(&self) -> impl ExactSizeIterator<Item = &[u8]> + '_ {
+        self.segments.iter().map(AsRef::as_ref)
+    }
+
+    /// Removes exactly `len` leading bytes as another owned sequence.
+    /// Out-of-range requests leave this sequence unchanged.
+    pub fn split_to(&mut self, len: usize) -> Result<Self, BufferRangeError> {
+        if len > self.len {
+            return Err(BufferRangeError);
+        }
+        let mut prefix = Self::new(self.max_bytes, self.max_segments);
+        let mut remaining = len;
+        while remaining != 0 {
+            let front_len = self.segments.front().expect("nonempty sequence").len();
+            if front_len <= remaining {
+                prefix
+                    .segments
+                    .push_back(self.segments.pop_front().expect("nonempty sequence"));
+                remaining -= front_len;
+            } else {
+                let part = self
+                    .segments
+                    .front_mut()
+                    .expect("nonempty sequence")
+                    .split_to(remaining)?;
+                prefix.segments.push_back(part);
+                remaining = 0;
+            }
+        }
+        prefix.len = len;
+        self.len -= len;
+        Ok(prefix)
+    }
+
+    /// Removes one complete leading storage view.
+    pub fn pop_front(&mut self) -> Option<SharedBuffer<B>> {
+        let segment = self.segments.pop_front()?;
+        self.len -= segment.len();
+        Some(segment)
+    }
+
+    /// Starts a non-owning parser cursor at the first byte.
+    pub fn cursor(&self) -> BufferCursor<'_, B> {
+        BufferCursor {
+            segments: &self.segments,
+            index: 0,
+            offset: 0,
+            remaining: self.len,
+        }
+    }
+}
+
+/// A forward-only cursor over discontiguous initialized byte ranges.
+pub struct BufferCursor<'a, B> {
+    segments: &'a VecDeque<SharedBuffer<B>>,
+    index: usize,
+    offset: usize,
+    remaining: usize,
+}
+
+impl<'a, B: AsRef<[u8]>> BufferCursor<'a, B> {
+    /// Bytes not yet consumed by this cursor.
+    pub fn remaining(&self) -> usize {
+        self.remaining
+    }
+
+    /// Borrows the next contiguous portion, or an empty slice at EOF.
+    pub fn chunk(&self) -> &'a [u8] {
+        self.segments
+            .get(self.index)
+            .map_or(&[], |segment| &segment.as_ref()[self.offset..])
+    }
+
+    /// Advances across segment boundaries without reading or copying bytes.
+    /// Failure leaves the cursor unchanged.
+    pub fn advance(&mut self, count: usize) -> Result<(), BufferRangeError> {
+        if count > self.remaining {
+            return Err(BufferRangeError);
+        }
+        self.remaining -= count;
+        let mut left = count;
+        while left != 0 {
+            let available = self.chunk().len();
+            if left < available {
+                self.offset += left;
+                break;
+            }
+            left -= available;
+            self.index += 1;
+            self.offset = 0;
+        }
+        Ok(())
+    }
+
+    /// Reads one scalar byte, including across segment boundaries.
+    pub fn read_u8(&mut self) -> Option<u8> {
+        let byte = *self.chunk().first()?;
+        self.advance(1).ok()?;
+        Some(byte)
+    }
+
+    /// Reads a big-endian scalar without flattening the underlying sequence.
+    /// Insufficient input leaves the cursor unchanged.
+    pub fn read_u16_be(&mut self) -> Option<u16> {
+        if self.remaining < 2 {
+            return None;
+        }
+        Some(u16::from_be_bytes([self.read_u8()?, self.read_u8()?]))
     }
 }
 
@@ -225,6 +468,67 @@ mod tests {
         assert_eq!(drops.get(), 0);
         drop(moved);
         assert_eq!(drops.get(), 1);
+    }
+
+    #[test]
+    fn shared_ranges_split_and_recover_original_owner() {
+        let bytes = b"firstsecond".to_vec();
+        let pointer = bytes.as_ptr();
+        let mut suffix = SharedBuffer::new(bytes);
+        let prefix = suffix.split_to(5).unwrap();
+        assert_eq!(prefix.as_ref(), b"first");
+        assert_eq!(suffix.as_ref(), b"second");
+        assert_eq!(prefix.as_ref().as_ptr(), pointer);
+        assert_eq!(suffix.as_ref().as_ptr(), pointer.wrapping_add(5));
+        let suffix = suffix.try_into_owned().unwrap_err();
+        drop(prefix);
+        let (owner, range) = suffix.try_into_owned().unwrap().into_parts();
+        assert_eq!(owner.as_ptr(), pointer);
+        assert_eq!(range, 5..11);
+    }
+
+    #[test]
+    fn segmented_messages_preserve_both_sides_of_boundary() {
+        let first = b"abc".to_vec();
+        let second = b"defNEXT".to_vec();
+        let first_ptr = first.as_ptr();
+        let second_ptr = second.as_ptr();
+        let mut input = SegmentedBuffer::new(32, 4);
+        input.push(SharedBuffer::new(first)).unwrap();
+        input.push(SharedBuffer::new(second)).unwrap();
+
+        assert!(input.split_to(11).is_err());
+        assert_eq!(input.len(), 10);
+        let message = input.split_to(6).unwrap();
+        let mut chunks = message.chunks();
+        assert_eq!(chunks.next().unwrap().as_ptr(), first_ptr);
+        let chunk = chunks.next().unwrap();
+        assert_eq!(chunk, b"def");
+        assert_eq!(chunk.as_ptr(), second_ptr);
+        assert_eq!(message.len(), 6);
+        assert_eq!(input.chunks().next().unwrap(), b"NEXT");
+        assert_eq!(
+            input.chunks().next().unwrap().as_ptr(),
+            second_ptr.wrapping_add(3)
+        );
+        assert_eq!(input.pop_front().unwrap().as_ref(), b"NEXT");
+        assert!(input.is_empty());
+    }
+
+    #[test]
+    fn cursor_reads_across_segments_without_flattening() {
+        let mut input = SegmentedBuffer::new(4, 2);
+        input.push(SharedBuffer::new(vec![0x12])).unwrap();
+        input.push(SharedBuffer::new(vec![0x34, 0x56])).unwrap();
+        let rejected = input.push(SharedBuffer::new(vec![0x78])).unwrap_err();
+        assert_eq!(rejected.as_ref(), &[0x78]);
+        let mut cursor = input.cursor();
+        assert_eq!(cursor.read_u16_be(), Some(0x1234));
+        assert_eq!(cursor.remaining(), 1);
+        assert_eq!(cursor.read_u16_be(), None);
+        assert!(cursor.advance(2).is_err());
+        assert_eq!(cursor.read_u8(), Some(0x56));
+        assert_eq!(cursor.read_u8(), None);
     }
 
     #[test]
