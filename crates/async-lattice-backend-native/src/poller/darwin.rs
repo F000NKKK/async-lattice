@@ -1,11 +1,11 @@
 use std::{
     io,
-    os::fd::{AsRawFd, OwnedFd, RawFd},
+    os::fd::{AsRawFd, OwnedFd},
     ptr,
     time::Duration,
 };
 
-use super::{Event, READ, WRITE, owned};
+use super::{Event, Handle, READ, WRITE, owned};
 
 pub(crate) struct Poller {
     queue: OwnedFd,
@@ -67,7 +67,7 @@ impl Poller {
     pub(crate) fn update(
         &self,
         token: u64,
-        fd: RawFd,
+        fd: &Handle,
         installed: &mut u8,
         wanted: u8,
     ) -> io::Result<()> {
@@ -83,7 +83,7 @@ impl Poller {
             } else {
                 libc::EV_DELETE
             };
-            self.change(event(fd as usize, filter, flags, 0, token))?;
+            self.change(event(*fd as usize, filter, flags, 0, token))?;
             if adding {
                 *installed |= bit;
             } else {

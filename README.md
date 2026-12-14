@@ -44,11 +44,10 @@ The core crate itself has **zero dependencies** and never spawns a thread,
 task, or reactor. The public facade optionally exposes native readiness. It compiles with
 `std` alone and works on every platform the family supports.
 
-The optional Linux crate `async-lattice-backend-linux` provides a native
-epoll/eventfd readiness reactor driven explicitly by the application. No
+The native backends provide epoll/eventfd on Linux, kqueue/EVFILT_USER on
+macOS and Winsock WSAPoll on Windows, explicitly driven by the application. No
 hidden worker or third-party executor is started. The platform `readiness`
-module defines the shared retry contract. The reactor also provides monotonic deadline timers. Windows/Darwin reactors
-are not implemented yet.
+module defines the shared retry contract. The reactor also provides monotonic deadline timers. Native platform support is subject to the per-platform CI release gate.
 
 ## Workspace architecture
 
@@ -57,11 +56,14 @@ are not implemented yet.
 | `async-lattice-core` | Portable futures, queues, I/O and scheduling primitives |
 | `async-lattice-platform` | Readiness provider contracts |
 | `async-lattice-backend-linux` | Native epoll/eventfd driver |
+| `async-lattice-backend-darwin` | Native kqueue driver |
+| `async-lattice-backend-windows` | Native Winsock readiness |
+| `async-lattice-backend-native` | Shared reactor, waiters and timers |
 | `async-lattice` | Public facade, optional `native` feature |
 
-The Linux backend provides an explicit single-thread runtime with a portable
+The native backends provide an explicit single-thread runtime with a portable
 FIFO task scheduler, native readiness and a shared monotonic timer queue.
-Windows/Darwin backends and multi-thread execution remain to be implemented.
+Multi-thread execution and a Windows IOCP completion backend remain future extensions.
 
 ### 🎯 Why Async Lattice?
 

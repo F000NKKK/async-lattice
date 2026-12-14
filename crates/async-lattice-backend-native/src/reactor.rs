@@ -2,21 +2,25 @@ use std::{
     collections::{BTreeMap, HashMap},
     future::Future,
     io,
-    os::fd::{AsFd, AsRawFd, RawFd},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     task::{Context, Poll, Wake, Waker},
     time::{Duration, Instant},
 };
 
+#[cfg(unix)]
+use std::os::fd::{AsFd, AsRawFd};
+#[cfg(windows)]
+use std::os::windows::io::AsSocket;
+
 use async_lattice_platform::readiness::Interest;
 
 use crate::{
     Registered,
-    poller::{Event, Poller, READ, WRITE},
+    poller::{DEFAULT_ERROR, Event, Handle, Poller, READ, WRITE},
 };
 
 pub(crate) struct Entry {
-    pub(crate) fd: RawFd,
+    pub(crate) handle: Handle,
     pub(crate) read: Option<Waker>,
     pub(crate) write: Option<Waker>,
     pub(crate) installed: u8,
@@ -59,9 +63,9 @@ impl Inner {
         }
         if let Err(error) = self
             .poller
-            .update(token, entry.fd, &mut entry.installed, wanted)
+            .update(token, &entry.handle, &mut entry.installed, wanted)
         {
-            entry.error = Some(error.raw_os_error().unwrap_or(libc::EIO));
+            entry.error = Some(error.raw_os_error().unwrap_or(DEFAULT_ERROR));
             return Err(error);
         }
         Ok(())
@@ -131,7 +135,7 @@ impl Inner {
     }
 }
 
-/// A cloneable handle to an explicitly driven Unix readiness reactor.
+/// A cloneable handle to an explicitly driven native readiness reactor.
 #[derive(Clone)]
 pub struct Reactor(pub(crate) Arc<Inner>);
 
@@ -151,8 +155,29 @@ impl Reactor {
 
     /// Takes ownership of a nonblocking source. Tokens are never recycled.
     /// The caller must configure nonblocking mode before registration.
+    #[cfg(unix)]
     pub fn register<T: AsFd + Send + Sync>(&self, source: T) -> io::Result<Registered<T>> {
-        let fd = source.as_fd().as_raw_fd();
+        let handle = source.as_fd().as_raw_fd();
+        self.register_source(source, handle)
+    }
+
+    /// Takes ownership of a nonblocking Winsock socket. Tokens never recycle.
+    /// The caller must configure nonblocking mode before registration.
+    #[cfg(windows)]
+    pub fn register<T: AsSocket + Send + Sync + 'static>(
+        &self,
+        source: T,
+    ) -> io::Result<Registered<T>> {
+        let source = Arc::new(source);
+        let handle: Handle = source.clone();
+        self.register_source(source, handle)
+    }
+
+    fn register_source<T>(
+        &self,
+        source: crate::source::OwnedSource<T>,
+        handle: Handle,
+    ) -> io::Result<Registered<T>> {
         let mut state = self.0.lock();
         let token = state.next;
         state.next = token
@@ -161,7 +186,7 @@ impl Reactor {
         state.entries.insert(
             token,
             Entry {
-                fd,
+                handle,
                 read: None,
                 write: None,
                 installed: 0,

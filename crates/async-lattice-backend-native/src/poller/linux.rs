@@ -1,10 +1,10 @@
 use std::{
     io,
-    os::fd::{AsRawFd, OwnedFd, RawFd},
+    os::fd::{AsRawFd, OwnedFd},
     time::Duration,
 };
 
-use super::{Event, READ, WRITE, owned};
+use super::{Event, Handle, READ, WRITE, owned};
 
 pub(crate) struct Poller {
     epoll: OwnedFd,
@@ -38,7 +38,7 @@ impl Poller {
     pub(crate) fn update(
         &self,
         token: u64,
-        fd: RawFd,
+        fd: &Handle,
         installed: &mut u8,
         wanted: u8,
     ) -> io::Result<()> {
@@ -62,7 +62,7 @@ impl Poller {
             u64: token,
         };
         // SAFETY: the source owns fd and event storage is valid.
-        if unsafe { libc::epoll_ctl(self.epoll.as_raw_fd(), operation, fd, &raw mut event) } == -1 {
+        if unsafe { libc::epoll_ctl(self.epoll.as_raw_fd(), operation, *fd, &raw mut event) } == -1 {
             return Err(io::Error::last_os_error());
         }
         *installed = wanted;

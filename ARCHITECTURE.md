@@ -29,5 +29,8 @@ fallback is accepted.
 
 Linux uses epoll/eventfd. macOS uses kqueue/EVFILT_USER. Both share the
 Unix readiness bookkeeping, waiter lifecycle, timer queue and runtime.
-Windows needs its own native readiness/completion driver, not a Unix
-emulation. Windows Transport and macOS Transport are release blockers.
+Windows uses native Winsock WSAPoll for initial readiness, with a private
+nonblocking wake socket and owned socket snapshots. The common backend
+shares waiters, timers and the scheduler, not platform syscall bindings.
+WSAPoll scans active sockets; a completion-based IOCP backend is a future
+performance extension. Windows and macOS Transport remain release gates.

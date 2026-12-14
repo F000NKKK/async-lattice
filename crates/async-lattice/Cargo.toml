@@ -11,11 +11,10 @@ readme = "README.md"
 [features]
 default = []
 test-support = ["async-lattice-core/test-support"]
-native = ["dep:async-lattice-backend-linux", "dep:async-lattice-backend-darwin"]
-# Windows still exposes portable contracts only.
-linux = ["native"]
-windows = []
-macos = ["native"]
+native = ["linux", "windows", "macos"]
+linux = ["dep:async-lattice-backend-linux"]
+windows = ["dep:async-lattice-backend-windows"]
+macos = ["dep:async-lattice-backend-darwin"]
 
 [dependencies]
 async-lattice-core.workspace = true
@@ -26,3 +25,6 @@ async-lattice-backend-linux = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 async-lattice-backend-darwin = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+async-lattice-backend-windows = { workspace = true, optional = true }

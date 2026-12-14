@@ -9,9 +9,14 @@ use async_lattice_platform::readiness::{Interest, ReadySource, retry_io};
 
 use crate::Reactor;
 
+#[cfg(unix)]
+pub(crate) type OwnedSource<T> = T;
+#[cfg(windows)]
+pub(crate) type OwnedSource<T> = std::sync::Arc<T>;
+
 /// Owns a registered source. Deregistration precedes closing the descriptor.
 pub struct Registered<T> {
-    source: T,
+    source: OwnedSource<T>,
     reactor: Reactor,
     token: u64,
     read: AtomicBool,
@@ -19,7 +24,7 @@ pub struct Registered<T> {
 }
 
 impl<T> Registered<T> {
-    pub(crate) fn new(source: T, reactor: Reactor, token: u64) -> Self {
+    pub(crate) fn new(source: OwnedSource<T>, reactor: Reactor, token: u64) -> Self {
         Self {
             source,
             reactor,

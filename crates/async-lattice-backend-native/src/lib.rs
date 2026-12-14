@@ -1,6 +1,6 @@
-//! Native Unix readiness reactor. Applications explicitly drive it;
+//! Native readiness reactor. Applications explicitly drive it;
 //! this crate never starts a thread or chooses an executor.
-#![cfg(any(target_os = "linux", target_os = "macos"))]
+#![cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 #![warn(missing_docs)]
 
 mod poller;

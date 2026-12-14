@@ -9,9 +9,13 @@ pub use async_lattice_platform as platform;
 pub use async_lattice_platform::readiness;
 
 /// Native Linux readiness backend, available with the `native` feature.
-#[cfg(all(feature = "native", target_os = "linux"))]
+#[cfg(all(feature = "linux", target_os = "linux"))]
 pub use async_lattice_backend_linux as native;
 
 /// Native macOS readiness backend, available with the `macos` or `native` feature.
-#[cfg(all(feature = "native", target_os = "macos"))]
+#[cfg(all(feature = "macos", target_os = "macos"))]
 pub use async_lattice_backend_darwin as native;
+
+/// Native Winsock readiness, available with `windows` or `native`.
+#[cfg(all(feature = "windows", target_os = "windows"))]
+pub use async_lattice_backend_windows as native;
