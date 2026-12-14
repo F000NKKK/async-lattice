@@ -206,9 +206,7 @@ impl<B: AsRef<[u8]>> SegmentedBuffer<B> {
         if segment.is_empty() {
             return Ok(());
         }
-        if segment.len() > self.max_bytes - self.len
-            || self.segments.len() == self.max_segments
-        {
+        if segment.len() > self.max_bytes - self.len || self.segments.len() == self.max_segments {
             return Err(segment);
         }
         self.len += segment.len();
@@ -351,6 +349,23 @@ pub trait AsyncWrite: Send {
         buffer: &'a [u8],
     ) -> impl Future<Output = io::Result<usize>> + Send + 'a;
 
+    /// Writes a prefix of an ordered list of borrowed byte ranges.
+    ///
+    /// The default submits the first nonempty range without flattening.
+    /// Native adapters may override it with scatter/gather I/O. A short
+    /// write reports total bytes consumed, not the number of ranges.
+    fn write_vectored<'a>(
+        &'a mut self,
+        buffers: &'a [io::IoSlice<'a>],
+    ) -> impl Future<Output = io::Result<usize>> + Send + 'a {
+        async move {
+            match buffers.iter().find(|buffer| !buffer.is_empty()) {
+                Some(buffer) => self.write(buffer).await,
+                None => Ok(0),
+            }
+        }
+    }
+
     /// Flushes buffered output to the underlying transport.
     fn flush(&mut self) -> impl Future<Output = io::Result<()>> + Send + '_;
 }
@@ -367,6 +382,34 @@ pub async fn write_all<W: AsyncWrite + ?Sized>(
         match writer.write(buffer).await {
             Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
             Ok(n) if n <= buffer.len() => buffer = &buffer[n..],
+            Ok(_) => return Err(io::ErrorKind::InvalidData.into()),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
+/// Writes all ranges in order without merging their payloads.
+///
+/// Advances the caller's slice descriptors on partial writes. On error
+/// they describe the unwritten suffix of the successfully reported bytes;
+/// cancellation may still leave an unreported prefix on the transport.
+pub async fn write_all_vectored<W: AsyncWrite + ?Sized>(
+    writer: &mut W,
+    mut buffers: &mut [io::IoSlice<'_>],
+) -> io::Result<()> {
+    let mut remaining = buffers
+        .iter()
+        .try_fold(0usize, |total, buffer| total.checked_add(buffer.len()))
+        .ok_or(io::ErrorKind::InvalidInput)?;
+    while remaining != 0 {
+        match writer.write_vectored(buffers).await {
+            Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+            Ok(n) if n <= remaining => {
+                io::IoSlice::advance_slices(&mut buffers, n);
+                remaining -= n;
+            }
             Ok(_) => return Err(io::ErrorKind::InvalidData.into()),
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) => return Err(error),
@@ -538,6 +581,29 @@ mod tests {
         crate::testsupport::block_on(write_all(&mut writer, &data)).unwrap();
         assert_eq!(writer.bytes, data);
         assert_eq!(writer.calls, 4);
+    }
+
+    #[test]
+    fn vectored_fallback_preserves_order_through_short_writes() {
+        let mut writer = writer([Ok(1), Err(io::ErrorKind::Interrupted.into()), Ok(2), Ok(2)]);
+        let mut ranges = [
+            io::IoSlice::new(b""),
+            io::IoSlice::new(b"abc"),
+            io::IoSlice::new(b""),
+            io::IoSlice::new(b"de"),
+        ];
+        crate::testsupport::block_on(write_all_vectored(&mut writer, &mut ranges)).unwrap();
+        assert_eq!(writer.bytes, b"abcde");
+        assert_eq!(writer.calls, 4);
+    }
+
+    #[test]
+    fn vectored_write_rejects_invalid_progress() {
+        let mut writer = writer([Ok(4)]);
+        let mut ranges = [io::IoSlice::new(b"abc")];
+        let error = crate::testsupport::block_on(write_all_vectored(&mut writer, &mut ranges))
+            .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     }
 
     #[test]
