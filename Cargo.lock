@@ -69,4 +69,4 @@ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 [[package]]
 name = "mem-materia-core"
 version = "0.1.0"
-source = "git+https://github.com/F000NKKK/mem-materia?rev=99c12dc64e4b2730d032a45ed85b211f7a376809#99c12dc64e4b2730d032a45ed85b211f7a376809"
+source = "git+https://github.com/F000NKKK/mem-materia?rev=85745afd5907d1521e50abe62f4bfba658992bd2#85745afd5907d1521e50abe62f4bfba658992bd2"
