@@ -1,0 +1,50 @@
+name: Materia migration probe
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'scripts/probe_materia_migration.py'
+      - '.github/workflows/materia-probe.yml'
+  pull_request:
+    paths:
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'scripts/probe_materia_migration.py'
+      - '.github/workflows/materia-probe.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    name: disposable Materia candidate (Linux MSRV)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: async
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: F000NKKK/mem-materia
+          ref: 1871960c5238944a2a28a46198cf4cb0ad631530
+          path: materia
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.0"
+      - name: Compile real Async workspace with canonical re-exports
+        run: python3 async/scripts/probe_materia_migration.py --materia materia
+      - name: Verify canonical memory core tests
+        working-directory: materia
+        run: cargo test -p mem-materia-core
+      - name: Verify production Async checkout was not modified
+        working-directory: async
+        run: git diff --exit-code && test -z "$(git status --porcelain)"
