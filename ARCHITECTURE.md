@@ -96,6 +96,10 @@ cryptographic implementation already provides zero-copy I/O.
 - `async_lattice::io::OwnedBuffer<B>` is a re-export of Materia's
   move-only range adapter. It accepts existing owners and narrows a view
   without copying. It is not a new allocator or a mandatory refcount.
+- `Registered::read_owned` moves a caller-selected initialized storage owner
+  into native receive, returning the original owner narrowed to the received
+  prefix with adapter metadata. Cancellation and errors drop the owner and
+  release the underlying lease. Async does not choose or allocate a pool.
 - Pure wire codecs continue accepting borrowed slices. They do not need
   to depend on a particular pool, executor or storage owner.
 - Socket providers must evolve toward bounded receive destinations and

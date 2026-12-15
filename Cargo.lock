@@ -70,7 +70,7 @@ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 [[package]]
 name = "mem-materia-backend-native"
 version = "0.1.0"
-source = "git+https://github.com/F000NKKK/mem-materia?rev=d0c7ccfd438dac074e20dfc74abbb71fa663bec5#d0c7ccfd438dac074e20dfc74abbb71fa663bec5"
+source = "git+https://github.com/F000NKKK/mem-materia?rev=f1eadbbbcb4ff6825bf4f507bcc7e982c71f0e21#f1eadbbbcb4ff6825bf4f507bcc7e982c71f0e21"
 dependencies = [
  "mem-materia-platform",
 ]
@@ -78,9 +78,9 @@ dependencies = [
 [[package]]
 name = "mem-materia-core"
 version = "0.1.0"
-source = "git+https://github.com/F000NKKK/mem-materia?rev=d0c7ccfd438dac074e20dfc74abbb71fa663bec5#d0c7ccfd438dac074e20dfc74abbb71fa663bec5"
+source = "git+https://github.com/F000NKKK/mem-materia?rev=f1eadbbbcb4ff6825bf4f507bcc7e982c71f0e21#f1eadbbbcb4ff6825bf4f507bcc7e982c71f0e21"
 
 [[package]]
 name = "mem-materia-platform"
 version = "0.1.0"
-source = "git+https://github.com/F000NKKK/mem-materia?rev=d0c7ccfd438dac074e20dfc74abbb71fa663bec5#d0c7ccfd438dac074e20dfc74abbb71fa663bec5"
+source = "git+https://github.com/F000NKKK/mem-materia?rev=f1eadbbbcb4ff6825bf4f507bcc7e982c71f0e21#f1eadbbbcb4ff6825bf4f507bcc7e982c71f0e21"

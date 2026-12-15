@@ -17,12 +17,12 @@ use async_lattice_core::{
     io::SharedBuffer,
     runtime::oneshot,
 };
-use mem_materia_backend_native::{AlignedPool, PoolError, PoolLease};
+use mem_materia_backend_native::{SlabPool, PoolError, PoolLease};
 
 #[test]
 fn runtime_reclaims_owned_slab_leases_after_poll_and_shutdown() {
     const CAPACITY: usize = 131;
-    let pool = AlignedPool::new(Layout::from_size_align(129, 64).unwrap(), CAPACITY).unwrap();
+    let pool = SlabPool::new(Layout::from_size_align(129, 64).unwrap(), CAPACITY).unwrap();
     let mut runtime = Runtime::new().unwrap();
     let handle = runtime.handle();
     let mut receivers = Vec::new();
@@ -80,7 +80,7 @@ fn runtime_reclaims_owned_slab_leases_after_poll_and_shutdown() {
 fn native_workers_share_pool_without_moving_polled_tasks_or_leaking_leases() {
     const WORKERS: usize = 4;
     const CAPACITY: usize = 131;
-    let pool = AlignedPool::new(Layout::from_size_align(129, 64).unwrap(), CAPACITY).unwrap();
+    let pool = SlabPool::new(Layout::from_size_align(129, 64).unwrap(), CAPACITY).unwrap();
     let workers = ThreadPool::new(NonZeroUsize::new(WORKERS).unwrap()).unwrap();
     let handle = workers.handle();
     let leases: Vec<_> = (0..CAPACITY).map(|_| pool.try_acquire().unwrap()).collect();
@@ -151,7 +151,7 @@ fn cancelling_one_worker_keeps_shared_slab_until_the_other_worker_finishes() {
         }
     }
 
-    let pool = AlignedPool::new(Layout::from_size_align(64, 64).unwrap(), 1).unwrap();
+    let pool = SlabPool::new(Layout::from_size_align(64, 64).unwrap(), 1).unwrap();
     let mut lease = pool.try_acquire().unwrap();
     lease.as_mut()[..17].fill(11);
     lease.as_mut()[17..].fill(22);
