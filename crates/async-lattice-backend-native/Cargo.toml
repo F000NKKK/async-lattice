@@ -14,3 +14,6 @@ mem-materia-backend-native.workspace = true
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 libc = "0.2.189"
+
+[dev-dependencies]
+mem-materia-backend-native = { workspace = true, features = ["aligned-pool"] }

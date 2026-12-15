@@ -114,3 +114,52 @@ fn cancellation_and_invalid_progress_return_the_owner_exactly_once() {
     assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     assert_eq!(drops.load(Ordering::Relaxed), 3);
 }
+
+#[test]
+fn aligned_materia_lease_survives_udp_receive_until_the_last_view_is_gone() {
+    use std::{alloc::Layout, num::NonZeroUsize};
+
+    use mem_materia_backend_native::AlignedPool;
+
+    let pool =
+        AlignedPool::new(Layout::from_size_align(32, 64).unwrap(), NonZeroUsize::MIN).unwrap();
+    let mut runtime = Runtime::new().unwrap();
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let address = socket.local_addr().unwrap();
+    socket.set_nonblocking(true).unwrap();
+    let source = runtime.handle().reactor().register(socket).unwrap();
+    let lease = pool.try_acquire().unwrap().unwrap();
+    let pointer = lease.as_ref().as_ptr();
+    {
+        let mut read = std::pin::pin!(source.read_owned(lease, UdpSocket::recv_from));
+        assert!(
+            read.as_mut()
+                .poll(&mut Context::from_waker(Waker::noop()))
+                .is_pending()
+        );
+        assert!(pool.try_acquire().unwrap().is_none());
+    }
+    let lease = pool.try_acquire().unwrap().unwrap();
+    assert_eq!(lease.as_ref().as_ptr(), pointer);
+    let sender = UdpSocket::bind("127.0.0.1:0").unwrap();
+    sender.send_to(b"packet", address).unwrap();
+    let (received, returned_peer) = runtime
+        .block_on_until(
+            Instant::now() + Duration::from_secs(2),
+            source.read_owned(lease, UdpSocket::recv_from),
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(returned_peer, sender.local_addr().unwrap());
+    assert_eq!(received.as_ref(), b"packet");
+    assert_eq!(received.as_ref().as_ptr(), pointer);
+    let mut suffix = received.share();
+    let prefix = suffix.split_to(3).unwrap();
+    drop(suffix);
+    assert_eq!(prefix.as_ref(), b"pac");
+    assert!(pool.try_acquire().unwrap().is_none());
+    drop(prefix);
+    let recovered = pool.try_acquire().unwrap().unwrap();
+    assert_eq!(recovered.as_ref().as_ptr(), pointer);
+    assert!(recovered.as_ref().iter().all(|&byte| byte == 0));
+}
