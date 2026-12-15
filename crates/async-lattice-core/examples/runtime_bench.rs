@@ -1,5 +1,5 @@
 //! Dependency-free microbenchmarks of the public runtime primitives.
-//! Run: cargo run --release -p async-lattice --example runtime_bench
+//! Run: cargo run --release -p async-lattice-core --example runtime_bench
 
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -167,6 +167,71 @@ fn memory_cases() {
             drop(black_box(chain.pop_front().unwrap()));
         }
     });
+    // Additional diagnostics; keep the two original cold cases unchanged.
+    // The bare Option is a descriptor-only lower bound, not a bounded chain.
+    measure("memory_single_option_descriptor", OPERATIONS, || {
+        for _ in 0..OPERATIONS {
+            let mut slot = Some(BufferSegment::new(black_box(PAYLOAD.as_slice())));
+            drop(black_box(black_box(&mut slot).take().unwrap()));
+        }
+    });
+
+    // Reserve outside measurement to isolate steady-state push/pop from
+    // allocation and construction. Both containers persist between rounds.
+    let mut queue = std::collections::VecDeque::with_capacity(1);
+    measure("memory_single_deque_reused", OPERATIONS, || {
+        for _ in 0..OPERATIONS {
+            let queue = black_box(&mut queue);
+            queue.push_back(BufferSegment::new(black_box(PAYLOAD.as_slice())));
+            drop(black_box(queue.pop_front().unwrap()));
+        }
+    });
+    let mut chain = SegmentedBuffer::new(PAYLOAD.len(), 1);
+    measure("memory_single_inline_reused", OPERATIONS, || {
+        for _ in 0..OPERATIONS {
+            let chain = black_box(&mut chain);
+            chain
+                .push(BufferSegment::new(black_box(PAYLOAD.as_slice())))
+                .unwrap();
+            drop(black_box(chain.pop_front().unwrap()));
+        }
+    });
+
+    // Length queries on prebuilt exclusive and shared owners.
+    let owned = BufferSegment::new(PAYLOAD.as_slice());
+    let mut input = chain_with_segments(1);
+    let mut prefix = input.split_to(32).unwrap();
+    let shared = prefix.pop_front().unwrap();
+    measure("memory_segment_owned_len", OPERATIONS, || {
+        for _ in 0..OPERATIONS {
+            black_box(black_box(&owned).len());
+        }
+    });
+    measure("memory_segment_shared_len", OPERATIONS, || {
+        for _ in 0..OPERATIONS {
+            black_box(black_box(&shared).len());
+        }
+    });
+    measure("memory_segment_owned_slice_len", OPERATIONS, || {
+        for _ in 0..OPERATIONS {
+            black_box(black_box(&owned).as_ref().len());
+        }
+    });
+    measure("memory_segment_shared_slice_len", OPERATIONS, || {
+        for _ in 0..OPERATIONS {
+            black_box(black_box(&shared).as_ref().len());
+        }
+    });
+
+    // Layout varies by owner type and target; stderr leaves the CSV intact.
+    eprintln!(
+        "memory layout (bytes): segment(slice)={}, chain(slice)={}, segment(Vec)={}, chain(Vec)={}",
+        std::mem::size_of::<BufferSegment<&[u8]>>(),
+        std::mem::size_of::<SegmentedBuffer<&[u8]>>(),
+        std::mem::size_of::<BufferSegment<Vec<u8>>>(),
+        std::mem::size_of::<SegmentedBuffer<Vec<u8>>>(),
+    );
+
     measure("memory_prefix_take_drop", OPERATIONS, || {
         for _ in 0..OPERATIONS {
             let mut chain = chain_with_segments(1);
