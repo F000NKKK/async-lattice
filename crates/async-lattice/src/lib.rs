@@ -8,6 +8,10 @@ pub use async_lattice_core::{executor, io, join, pin, prelude, ready, runtime, s
 pub use async_lattice_platform as platform;
 pub use async_lattice_platform::readiness;
 
+/// Shared asynchronous leases over canonical Materia slabs.
+#[cfg(feature = "materia-pool")]
+pub mod memory;
+
 /// Native Linux readiness backend, available with the `native` feature.
 #[cfg(all(feature = "linux", target_os = "linux"))]
 pub use async_lattice_backend_linux as native;

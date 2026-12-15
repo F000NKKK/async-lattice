@@ -11,6 +11,7 @@ readme = "README.md"
 [features]
 default = []
 test-support = ["async-lattice-core/test-support"]
+materia-pool = ["dep:mem-materia-backend-native"]
 native = ["linux", "windows", "macos"]
 linux = ["dep:async-lattice-backend-linux"]
 windows = ["dep:async-lattice-backend-windows"]
@@ -19,6 +20,7 @@ macos = ["dep:async-lattice-backend-darwin"]
 [dependencies]
 async-lattice-core.workspace = true
 async-lattice-platform.workspace = true
+mem-materia-backend-native = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 async-lattice-backend-linux = { workspace = true, optional = true }

@@ -41,7 +41,7 @@ POLICY = {
         edge("libc", 'cfg(any(target_os = "linux", target_os = "macos"))'),
     },
     FACADE: {
-        edge(CORE), edge(PLATFORM),
+        edge(CORE), edge(PLATFORM), edge(MATERIA_NATIVE, optional=True),
         *(edge(name, target(os), True) for os, name in BACKENDS.items()),
     },
     **{
@@ -55,6 +55,7 @@ FEATURES = {
     FACADE: {
         "test-support": {f"{CORE}/test-support"},
         "native": set(BACKENDS),
+        "materia-pool": {f"dep:{MATERIA_NATIVE}"},
         **{os: {f"dep:{name}"} for os, name in BACKENDS.items()},
     },
 }
@@ -220,6 +221,14 @@ class BoundaryTests(unittest.TestCase):
     def test_backend_target_isolation(self):
         self.dependency(BACKENDS["linux"], NATIVE)["target"] = target("windows")
         self.assertTrue(any("forbidden" in e for e in violations(self.data)))
+
+    def test_materia_facade_optional(self):
+        self.dependency(FACADE, MATERIA_NATIVE)["optional"] = False
+        self.assertTrue(any("forbidden" in e for e in violations(self.data)))
+
+    def test_materia_pool_feature_is_explicit(self):
+        self.package(FACADE)["features"]["materia-pool"].append("native")
+        self.assertTrue(any("feature 'materia-pool'" in e for e in violations(self.data)))
 
     def test_native_facade_optional(self):
         self.dependency(FACADE, BACKENDS["linux"])["optional"] = False
