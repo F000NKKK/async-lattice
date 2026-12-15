@@ -5,6 +5,7 @@ use std::{
     task::{Context, Poll},
 };
 
+use async_lattice_core::runtime::waiters::drop_guarded;
 use async_lattice_platform::readiness::{Interest, ReadySource, retry_io};
 
 use crate::Reactor;
@@ -163,7 +164,9 @@ impl<T> Drop for Waiter<'_, T> {
         };
         drop(state);
         self.active.store(false, Ordering::Release);
-        drop(old);
+        if let Some(old) = old {
+            drop_guarded(old);
+        }
         if let Some(waker) = read {
             waker.wake();
         }

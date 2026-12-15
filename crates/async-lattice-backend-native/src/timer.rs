@@ -5,7 +5,7 @@ use std::{
     time::Instant,
 };
 
-use async_lattice_core::runtime::timer::Clock;
+use async_lattice_core::runtime::{timer::Clock, waiters::drop_guarded};
 
 use crate::Reactor;
 
@@ -45,7 +45,9 @@ impl SleepUntil<'_> {
     fn remove(&mut self) {
         if let Some(token) = self.token.take() {
             let old = self.reactor.0.lock().timers.remove(&(self.deadline, token));
-            drop(old);
+            if let Some(old) = old {
+                drop_guarded(old);
+            }
         }
     }
 }

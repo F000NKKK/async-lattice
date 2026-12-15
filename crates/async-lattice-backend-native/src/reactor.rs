@@ -281,6 +281,7 @@ impl Wake for Inner {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::pin::Pin;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct TestWake {
@@ -362,5 +363,80 @@ mod tests {
         reactor.0.dispatch(token, READ | WRITE);
         assert_eq!(reads.load(Ordering::SeqCst), 1);
         assert_eq!(writes.load(Ordering::SeqCst), 1);
+    }
+
+    struct DropPanic(Arc<AtomicUsize>);
+
+    impl Wake for DropPanic {
+        fn wake(self: Arc<Self>) {
+            // Cancellation must release the registration without waking it.
+            self.0.fetch_add(2, Ordering::SeqCst);
+        }
+    }
+
+    impl Drop for DropPanic {
+        fn drop(&mut self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            panic!("test waker destructor panicked");
+        }
+    }
+
+    #[test]
+    fn cancelling_timer_releases_panicking_waker() {
+        let reactor = Reactor::new().unwrap();
+        let drops = Arc::new(AtomicUsize::new(0));
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let mut timer = reactor.sleep_until(deadline);
+        let mut other = reactor.sleep_until(deadline);
+        {
+            let waker = Waker::from(Arc::new(DropPanic(Arc::clone(&drops))));
+            assert!(
+                Pin::new(&mut timer)
+                    .poll(&mut Context::from_waker(&waker))
+                    .is_pending()
+            );
+        }
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(Pin::new(&mut other).poll(&mut cx).is_pending());
+        assert_eq!(reactor.0.lock().timers.len(), 2);
+
+        drop(timer);
+        assert_eq!(drops.load(Ordering::SeqCst), 1);
+        assert_eq!(reactor.0.lock().timers.len(), 1);
+        assert!(Pin::new(&mut other).poll(&mut cx).is_pending());
+        drop(other);
+        assert!(reactor.0.lock().timers.is_empty());
+    }
+
+    #[test]
+    fn cancelling_read_releases_panicking_waker_and_rearms() {
+        use async_lattice_platform::readiness::ReadySource;
+
+        let reactor = Reactor::new().unwrap();
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket.set_nonblocking(true).unwrap();
+        let registered = reactor.register(socket).unwrap();
+        let token = *reactor.0.lock().entries.keys().next().unwrap();
+        let drops = Arc::new(AtomicUsize::new(0));
+        let mut read = Box::pin(registered.ready(Interest::Read));
+        {
+            let waker = Waker::from(Arc::new(DropPanic(Arc::clone(&drops))));
+            assert!(
+                read.as_mut()
+                    .poll(&mut Context::from_waker(&waker))
+                    .is_pending()
+            );
+        }
+        assert!(reactor.0.lock().entries[&token].read.is_some());
+
+        drop(read);
+        assert_eq!(drops.load(Ordering::SeqCst), 1);
+        assert!(reactor.0.lock().entries[&token].read.is_none());
+
+        let mut retry = async_lattice_core::pin!(registered.ready(Interest::Read));
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(retry.as_mut().poll(&mut cx).is_pending());
+        reactor.0.dispatch(token, READ);
+        assert!(matches!(retry.as_mut().poll(&mut cx), Poll::Ready(Ok(()))));
     }
 }
