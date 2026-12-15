@@ -120,6 +120,16 @@ fi
 $NO_BUMP && BUMP=""
 [[ "$BUMP" == "--patch" ]] && CASCADE=false
 
+# A prepared workspace release must use exactly its committed dependency graph.
+LOCKED=()
+if [[ -z "$BUMP" ]]; then
+    LOCKED=(--locked)
+fi
+if $PUBLISH_ALL && [[ -z "$BUMP" ]]; then
+    [[ -z "$(git -C "$WS" status --porcelain)" ]] ||
+        die "Workspace release requires a clean checkout"
+fi
+
 crate_toml() { echo "$WS/crates/$1/Cargo.toml"; }
 
 crate_version() {
@@ -131,10 +141,15 @@ $PUBLISH_ALL || { [[ -f "$(crate_toml "$CRATE")" ]] || die "Крейт не на
 # ── crates.io: опубликована ли данная версия? ─────────────────────────────────
 crate_is_published() {
     local crate="$1" ver="$2" code
-    code="$(curl -s -o /dev/null -w '%{http_code}' \
+    code="$(curl -sS -o /dev/null -w '%{http_code}' \
         -A "$CRATES_IO_USER_AGENT" \
-        "https://crates.io/api/v1/crates/${crate}/${ver}" 2>/dev/null)" || code="000"
-    [[ "$code" == "200" ]]
+        "https://crates.io/api/v1/crates/${crate}/${ver}")" ||
+        die "Registry request failed: $crate $ver"
+    case "$code" in
+        200) return 0 ;;
+        404) return 1 ;;
+        *) die "Registry returned HTTP $code for $crate $ver" ;;
+    esac
 }
 
 # ── Preflight ────────────────────────────────────────────────────────────────
@@ -152,15 +167,24 @@ run_preflight() {
     fi
 
     info "Preflight: cargo fmt --check ..."
-    (cd "$WS" && cargo fmt --check) \
+    (cd "$WS" && cargo fmt --all -- --check) \
         || die "cargo fmt --check провалился — прогони 'cargo fmt' и закоммить"
 
+    if $PUBLISH_ALL && [[ -z "$BUMP" ]]; then
+        info "Preflight: architecture, default clippy and foundation packages ..."
+        (cd "$WS" && python3 scripts/check_architecture.py --self-test &&
+            python3 scripts/check_architecture.py &&
+            cargo clippy --locked --workspace --all-targets -- -D warnings &&
+            python3 scripts/check_packages.py) ||
+            die "Workspace release preflight failed"
+    fi
+
     info "Preflight: cargo clippy --workspace --all-targets --all-features ..."
-    cargo clippy --manifest-path "$WS/Cargo.toml" --workspace --all-targets --all-features --quiet -- -D warnings \
+    cargo clippy "${LOCKED[@]}" --manifest-path "$WS/Cargo.toml" --workspace --all-targets --all-features --quiet -- -D warnings \
         || die "cargo clippy нашёл проблемы"
 
     info "Preflight: cargo test --workspace --all-features ..."
-    cargo test --manifest-path "$WS/Cargo.toml" --workspace --all-features --quiet \
+    cargo test "${LOCKED[@]}" --manifest-path "$WS/Cargo.toml" --workspace --all-features --quiet \
         || die "cargo test провалился"
 
     for feature_args in \
@@ -168,13 +192,13 @@ run_preflight() {
         "--no-default-features --features test-support" \
         "--all-features"; do
         info "Preflight: strict rustdoc async-lattice $feature_args ..."
-        RUSTDOCFLAGS="-D warnings" cargo doc --manifest-path "$WS/Cargo.toml" --no-deps \
+        RUSTDOCFLAGS="-D warnings" cargo doc "${LOCKED[@]}" --manifest-path "$WS/Cargo.toml" --no-deps \
             -p async-lattice $feature_args --quiet \
             || die "strict rustdoc ($feature_args) провалился"
     done
 
     info "Preflight: cargo package --workspace --allow-dirty --list ..."
-    cargo package --manifest-path "$WS/Cargo.toml" --workspace --allow-dirty --list --quiet \
+    cargo package "${LOCKED[@]}" --manifest-path "$WS/Cargo.toml" --workspace --allow-dirty --list --quiet \
         || die "cargo package провалился"
 
     info "Preflight: release automation regression ..."
@@ -203,7 +227,7 @@ publish_with_retry() {
         attempt=$((attempt + 1))
         info "Публикую $crate v$ver на crates.io (попытка $attempt/$max)..."
         set +e
-        out=$(cargo publish -p "$crate" --manifest-path "$WS/Cargo.toml" 2>&1); rc=$?
+        out=$(cargo publish "${LOCKED[@]}" --registry crates-io -p "$crate" --manifest-path "$WS/Cargo.toml" 2>&1); rc=$?
         set -e
         if [[ $rc -eq 0 ]]; then
             ok "Опубликовано: $crate v$ver"
@@ -350,7 +374,7 @@ resolve_order() {
         # следующего заголовка секции.
         local deps
         deps="$(awk '/^\[.*dependencies\]/{f=1;next} /^\[/{f=0} f' "$toml" \
-            | grep -oE "$prefix_re" | sort -u | tr '\n' ' ')"
+            | { grep -oE "$prefix_re" || test "$?" -eq 1; } | sort -u | tr '\n' ' ')"
         dep_lines+=("$name:$deps")
     done
 
@@ -408,10 +432,7 @@ resolve_order() {
             fi
         done
         if ! $progressed; then
-            for c in "${sel[@]}"; do
-                [[ -z "${placed[$c]+x}" ]] && { order+=("$c"); placed["$c"]=1; }
-            done
-            break
+            die "Dependency cycle in release plan"
         fi
     done
     echo "${order[*]}"
@@ -442,6 +463,14 @@ if $PUBLISH_ALL || [[ "$PLAN" != "$CRATE" ]]; then
 fi
 echo ""
 
+if $PUBLISH_ALL && [[ -z "$BUMP" ]]; then
+    workspace_version="$(crate_version async-lattice)"
+    for c in $PLAN; do
+        [[ "$(crate_version "$c")" == "$workspace_version" ]] ||
+            die "Workspace release versions differ: $c"
+    done
+fi
+
 run_preflight "$PLAN"
 echo ""
 
@@ -469,7 +498,7 @@ info "cargo check --workspace ..."
 if $DRY_RUN; then
     dryrun "cargo check --workspace (пропущено)"
 else
-    cargo check --offline --workspace --manifest-path "$WS/Cargo.toml" 2>&1 | tail -3
+    cargo check "${LOCKED[@]}" --offline --workspace --manifest-path "$WS/Cargo.toml" 2>&1 | tail -3
     ok "check пройден"
 fi
 
@@ -503,6 +532,10 @@ fi
 
 # ── Шаг 3: публикация цепочки ─────────────────────────────────────────────────
 echo ""
+if $PUBLISH_ALL && [[ -z "$BUMP" ]]; then
+    [[ -z "$(git -C "$WS" status --porcelain)" ]] ||
+        die "Workspace changed during preflight"
+fi
 if $NO_PUBLISH; then
     warn "--no-publish: пропускаю cargo publish"
 elif $DRY_RUN; then
