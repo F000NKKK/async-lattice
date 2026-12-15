@@ -40,6 +40,28 @@ Startup rolls back partial workers on failure, and shutdown signals all
 workers before joining any of them. The caller-driven Runtime and the
 dependency-free core do not start a worker implicitly.
 
+## Executable dependency boundaries
+
+The independent architecture CI job runs [scripts/check_architecture.py](scripts/check_architecture.py)
+with the workspace MSRV. It checks Cargo metadata without resolving external
+dependencies: the seven workspace members, required normal and test-only
+edges, absence of build dependencies, internal package identity, target-specific
+backend and libc declarations, empty default features, and exact native and
+test-support forwarding. Core and platform remain dependency-free, including
+test dependencies. The existing resolved core-tree checks remain in CI.
+
+Run locally with Python 3 and Cargo:
+
+```sh
+python3 scripts/check_architecture.py --self-test
+python3 scripts/check_architecture.py
+```
+
+This policy guards declarations, not the full transitive dependency graph,
+thread lifecycle, cancellation, or memory safety. New dependencies, members
+and feature contracts require architecture review; native behavior still
+requires platform tests.
+
 ## First release platform gate
 
 The first published native Async and Transport packages require Linux,
