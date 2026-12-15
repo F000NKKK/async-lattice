@@ -141,8 +141,9 @@ verification.
 The integrated scheduler keeps the current main branch's borrowed driver
 wake and panic-isolated task destruction, while coalescing concurrent
 wakes with an AcqRel per-task flag. Work ownership moves without caching
-Wakers. The scalar path handles up to three ready IDs; at least four use
-a bounded stack batch of up to sixteen, restoring Pending owners together.
+Wakers. The integrated comparison against current main rejected stack
+batching: it regressed self-wake and small-budget workloads. Keep the
+single-entry driver path and remeasure the integrated candidate.
 The waiter registry uses an inline first free word and an index of nonempty
 spill words. Its generation, caller lock and notification ownership remain
 unchanged. These candidates are validated together against the current main

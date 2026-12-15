@@ -327,7 +327,7 @@ fn stale_wakes_do_not_schedule_other_tasks_after_completion() {
 }
 
 #[test]
-fn batch_keeps_fifo_and_strict_budget_with_self_wake() {
+fn ready_queue_keeps_fifo_and_strict_budget_with_self_wake() {
     let mut scheduler = Scheduler::new(Waker::noop().clone());
     let order = Arc::new(Mutex::new(Vec::new()));
     let mut handles = Vec::new();
@@ -361,7 +361,7 @@ fn batch_keeps_fifo_and_strict_budget_with_self_wake() {
 }
 
 #[test]
-fn wake_before_reserved_task_poll_coalesces_without_duplicate() {
+fn wake_before_ready_task_poll_coalesces_without_duplicate() {
     let mut scheduler = Scheduler::new(Waker::noop().clone());
     let saved = Arc::new(Mutex::new(None::<Waker>));
     let polls = Arc::new(AtomicUsize::new(0));
@@ -397,7 +397,7 @@ fn wake_before_reserved_task_poll_coalesces_without_duplicate() {
 }
 
 #[test]
-fn batch_isolates_drop_panic_and_continues_fifo() {
+fn ready_queue_isolates_drop_panic_and_continues_fifo() {
     struct PanicDrop;
     impl Drop for PanicDrop {
         fn drop(&mut self) {
@@ -462,7 +462,7 @@ fn single_budget_keeps_fifo_with_many_ready_tasks() {
 }
 
 #[test]
-fn adaptive_scheduler_switches_paths_without_losing_concurrent_wakes() {
+fn variable_budgets_preserve_concurrent_wakes() {
     let mut scheduler = Scheduler::new(Waker::noop().clone());
     let saved = Arc::new(Mutex::new(Vec::<Waker>::new()));
     let order = Arc::new(Mutex::new(Vec::new()));
@@ -578,3 +578,36 @@ fn waiter_index_and_scheduler_share_cancel_reuse_and_notification_epochs() {
     }
     assert_eq!(registry.lock().unwrap().live_count(), 0);
 }
+
+#[test]
+fn moving_poll_owner_does_not_retain_an_extra_signal_reference() {
+    let mut scheduler = Scheduler::new(Waker::noop().clone());
+    let saved = Arc::new(Mutex::new(None::<Waker>));
+    let polls = Arc::new(AtomicUsize::new(0));
+    let task = scheduler.spawner().spawn_task({
+        let saved = Arc::clone(&saved);
+        let polls = Arc::clone(&polls);
+        std::future::poll_fn(move |cx| {
+            if polls.fetch_add(1, Ordering::Relaxed) == 0 {
+                *saved.lock().unwrap() = Some(cx.waker().clone());
+            }
+            cx.waker().wake_by_ref();
+            Poll::Pending
+        })
+    });
+    assert_eq!(Arc::strong_count(&task.0), 2);
+    for _ in 0..256 {
+        assert_eq!(scheduler.run_ready(1), 1);
+        assert_eq!(Arc::strong_count(&task.0), 3);
+    }
+    assert_eq!(polls.load(Ordering::Relaxed), 256);
+    task.cancel();
+    assert_eq!(scheduler.run_ready(1), 1);
+    assert_eq!(Arc::strong_count(&task.0), 2);
+    let stale = saved.lock().unwrap().take().unwrap();
+    stale.wake_by_ref();
+    assert!(!scheduler.has_ready());
+    drop(stale);
+    assert_eq!(Arc::strong_count(&task.0), 1);
+}
+

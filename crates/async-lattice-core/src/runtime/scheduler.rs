@@ -18,17 +18,10 @@ use crate::executor::{BackgroundTask, BoxTask, TaskSpawner};
 
 use super::waker::{drop_panic_payload_guarded, isolate, wake_ref_guarded};
 
-#[path = "scheduler/batch.rs"]
-mod batch;
-use batch::ReadyBatch;
-
 const ACTIVE: u8 = 0;
 const COMPLETED: u8 = 1;
 const CANCELLED: u8 = 2;
 const PANICKED: u8 = 3;
-
-// A two-entry batch did not repay the fixed stack setup in paired runs.
-const BATCH_MIN: usize = 4;
 
 /// Terminal or running state of a scheduled task.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -248,13 +241,6 @@ impl Scheduler {
         let mut count = 0;
         while count < budget {
             let mut state = self.0.lock();
-            let remaining = budget - count;
-            if state.ready.len().min(remaining) >= BATCH_MIN {
-                count += self.run_batch(state, remaining);
-                continue;
-            }
-
-            // Small ready queues and short budgets do not repay batch setup.
             let Some(id) = state.ready.pop_front() else {
                 break;
             };
@@ -281,29 +267,9 @@ impl Scheduler {
         count
     }
 
-    // Isolate the large stack-owned batch from the singleton hot path.
-    // Reuse the lock acquired for the queue-length decision.
-    #[inline(never)]
-    fn run_batch(&self, state: MutexGuard<'_, State>, budget: usize) -> usize {
-        let mut batch = ReadyBatch::take(&self.0, state, budget);
-        let mut count = 0;
-        while let Some((id, work)) = batch.next() {
-            count += 1;
-            let Some(mut work) = work else {
-                continue;
-            };
-            if Self::poll_work(&mut work) {
-                batch.restore_later(id, work);
-            } else {
-                self.remove_finished(id, work);
-            }
-        }
-        count
-    }
-
     #[inline]
     fn poll_work(work: &mut Work) -> bool {
-        // Clear immediately before this poll, not at batch extraction.
+        // Acquire preceding wake publications immediately before polling.
         work.signal.queued.swap(false, Ordering::AcqRel);
         if work.signal.status.load(Ordering::Acquire) == ACTIVE {
             let waker = Waker::from(Arc::clone(&work.signal));
