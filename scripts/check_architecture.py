@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""Check Async Lattice's declared dependency and feature contracts."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+FACADE = "async-lattice"
+CORE = FACADE + "-core"
+PLATFORM = FACADE + "-platform"
+NATIVE = FACADE + "-backend-native"
+BACKENDS = {
+    "linux": FACADE + "-backend-linux",
+    "macos": FACADE + "-backend-darwin",
+    "windows": FACADE + "-backend-windows",
+}
+
+
+def target(os):
+    return f'cfg(target_os = "{os}")'
+
+
+def edge(name, cfg=None, optional=False, kind="normal"):
+    return name, kind, cfg, optional
+
+
+# Required declared edges, including test-only edges. No build dependencies.
+POLICY = {
+    CORE: set(),
+    PLATFORM: set(),
+    NATIVE: {
+        edge(CORE), edge(PLATFORM),
+        edge("libc", 'cfg(any(target_os = "linux", target_os = "macos"))'),
+    },
+    FACADE: {
+        edge(CORE), edge(PLATFORM),
+        *(edge(name, target(os), True) for os, name in BACKENDS.items()),
+    },
+    **{
+        name: {edge(NATIVE, target(os)), edge(CORE, kind="dev"),
+               edge(PLATFORM, kind="dev")}
+        for os, name in BACKENDS.items()
+    },
+}
+FEATURES = {
+    CORE: {"test-support": set()},
+    FACADE: {
+        "test-support": {f"{CORE}/test-support"},
+        "native": set(BACKENDS),
+        **{os: {f"dep:{name}"} for os, name in BACKENDS.items()},
+    },
+}
+
+
+def violations(metadata):
+    members = set(metadata["workspace_members"])
+    packages = [p for p in metadata["packages"] if p["id"] in members]
+    by_name = {p["name"]: p for p in packages}
+    errors = []
+    if len(by_name) != len(packages) or len(packages) != len(members):
+        errors.append("workspace package identities are missing or ambiguous")
+    for name in sorted(POLICY.keys() - by_name.keys()):
+        errors.append(f"{name}: expected workspace member missing")
+    for name in sorted(by_name.keys() - POLICY.keys()):
+        errors.append(f"{name}: new workspace member needs boundary review")
+    for name, package in sorted(by_name.items()):
+        if name not in POLICY:
+            continue
+        seen = set()
+        for dep in package["dependencies"]:
+            other = dep["name"]
+            key = edge(other, dep["target"], dep["optional"], dep["kind"] or "normal")
+            if key not in POLICY[name]:
+                errors.append(f"{name}: forbidden dependency {key!r}")
+                continue
+            if key in seen:
+                errors.append(f"{name}: duplicate dependency {key!r}")
+            seen.add(key)
+            if other in POLICY:
+                if other not in by_name:
+                    errors.append(f"{name}: missing workspace target {other}")
+                else:
+                    expected = Path(by_name[other]["manifest_path"]).parent
+                    actual = dep.get("path")
+                    if actual is None or Path(actual).resolve() != expected.resolve():
+                        errors.append(f"{name}: {other} must refer to its workspace member")
+            if dep["features"]:
+                errors.append(f"{name}: unexpected feature requests on {other}")
+        for key in sorted(POLICY[name] - seen, key=repr):
+            errors.append(f"{name}: required dependency declaration missing: {key!r}")
+        actual = {key: set(value) for key, value in package["features"].items()}
+        if not actual.get("default"):
+            actual.pop("default", None)
+        expected = FEATURES.get(name, {})
+        for feature in sorted(actual.keys() | expected.keys()):
+            if actual.get(feature) != expected.get(feature):
+                errors.append(f"{name}: feature {feature!r} differs from policy")
+    return errors
+
+
+def fixture():
+    packages = [
+        {
+            "id": name, "name": name,
+            "manifest_path": str(ROOT / "crates" / name / "Cargo.toml"),
+            "dependencies": [
+                {"name": dep, "kind": None if kind == "normal" else kind,
+                 "optional": opt, "target": cfg, "features": [],
+                 "path": str(ROOT / "crates" / dep) if dep in POLICY else None}
+                for dep, kind, cfg, opt in sorted(edges, key=repr)
+            ],
+            "features": {key: sorted(value)
+                         for key, value in FEATURES.get(name, {}).items()},
+        }
+        for name, edges in POLICY.items()
+    ]
+    return {"workspace_members": list(POLICY), "packages": packages}
+
+
+class BoundaryTests(unittest.TestCase):
+    def setUp(self):
+        self.data = fixture()
+
+    def package(self, name):
+        return next(p for p in self.data["packages"] if p["name"] == name)
+
+    def dependency(self, name, other):
+        return next(d for d in self.package(name)["dependencies"] if d["name"] == other)
+
+    def test_allowed(self):
+        self.package(FACADE)["features"]["default"] = []
+        self.assertEqual(violations(self.data), [])
+
+    def test_core_external_dependency(self):
+        self.package(CORE)["dependencies"].append({
+            "name": "tokio", "kind": None, "optional": True, "target": None,
+            "features": [], "rename": "hidden",
+        })
+        self.assertTrue(any("forbidden" in e for e in violations(self.data)))
+
+    def test_core_dev_dependency(self):
+        self.package(CORE)["dependencies"].append({
+            "name": "libc", "kind": "dev", "optional": False, "target": None,
+            "features": [],
+        })
+        self.assertTrue(any("forbidden" in e for e in violations(self.data)))
+
+    def test_platform_reverse_edge(self):
+        self.package(PLATFORM)["dependencies"].append({
+            "name": NATIVE, "kind": None, "optional": False, "target": None,
+            "features": [],
+        })
+        self.assertTrue(any("forbidden" in e for e in violations(self.data)))
+
+    def test_native_libc_is_target_specific(self):
+        self.dependency(NATIVE, "libc")["target"] = None
+        self.assertTrue(any("forbidden" in e for e in violations(self.data)))
+
+    def test_backend_target_isolation(self):
+        self.dependency(BACKENDS["linux"], NATIVE)["target"] = target("windows")
+        self.assertTrue(any("forbidden" in e for e in violations(self.data)))
+
+    def test_native_facade_optional(self):
+        self.dependency(FACADE, BACKENDS["linux"])["optional"] = False
+        self.assertTrue(any("forbidden" in e for e in violations(self.data)))
+
+    def test_backend_dev_not_production(self):
+        self.dependency(BACKENDS["linux"], CORE)["kind"] = None
+        self.assertTrue(any("forbidden" in e for e in violations(self.data)))
+
+    def test_build_dependency(self):
+        self.dependency(NATIVE, CORE)["kind"] = "build"
+        self.assertTrue(any("forbidden" in e for e in violations(self.data)))
+
+    def test_default_native_rejected(self):
+        self.package(FACADE)["features"]["default"] = ["native"]
+        self.assertTrue(any("feature 'default'" in e for e in violations(self.data)))
+
+    def test_native_selector_missing(self):
+        self.package(FACADE)["features"]["native"].remove("macos")
+        self.assertTrue(any("feature 'native'" in e for e in violations(self.data)))
+
+    def test_wrong_platform_feature(self):
+        self.package(FACADE)["features"]["linux"] = [f"dep:{BACKENDS['windows']}"]
+        self.assertTrue(any("feature 'linux'" in e for e in violations(self.data)))
+
+    def test_test_support_remains_empty(self):
+        self.package(CORE)["features"]["test-support"] = ["new"]
+        self.assertTrue(any("feature 'test-support'" in e for e in violations(self.data)))
+
+    def test_dependency_features(self):
+        self.dependency(FACADE, CORE)["features"] = ["test-support"]
+        self.assertTrue(any("feature requests" in e for e in violations(self.data)))
+
+    def test_external_shadow(self):
+        self.dependency(FACADE, CORE)["path"] = None
+        self.assertTrue(any("workspace member" in e for e in violations(self.data)))
+
+    def test_missing_edge(self):
+        self.package(NATIVE)["dependencies"].clear()
+        self.assertTrue(any("declaration missing" in e for e in violations(self.data)))
+
+    def test_unknown_member(self):
+        self.data["packages"].append({"id": "extra", "name": "extra"})
+        self.data["workspace_members"].append("extra")
+        self.assertTrue(any("boundary review" in e for e in violations(self.data)))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--self-test", action="store_true")
+    args = parser.parse_args()
+    if args.self_test:
+        suite = unittest.defaultTestLoader.loadTestsFromTestCase(BoundaryTests)
+        return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
+    metadata = json.loads(subprocess.check_output(
+        ["cargo", "metadata", "--no-deps", "--format-version", "1"],
+        cwd=ROOT, text=True,
+    ))
+    errors = violations(metadata)
+    if errors:
+        print("\n".join(errors), file=sys.stderr)
+        return 1
+    print(f"Architecture boundaries verified for {len(POLICY)} workspace crates.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
