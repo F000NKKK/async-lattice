@@ -610,4 +610,3 @@ fn moving_poll_owner_does_not_retain_an_extra_signal_reference() {
     drop(stale);
     assert_eq!(Arc::strong_count(&task.0), 1);
 }
-
