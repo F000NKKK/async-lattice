@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file. The format is
 based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-15
 
 - Use published Mem Materia 0.2.0 from crates.io in the core and native
   backend, with locked checksums and no development Git or package patch.
@@ -12,6 +12,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and bounded slab ownership tests; fix scheduler formatting for Rust 1.100.
 - Update CI to validate the locked dependency graph and foundation archives
   against the registry, and allow repeatable scheduler baseline comparisons.
+- Synchronize all seven workspace crates to 0.2.0 and document the Linux,
+  macOS and Windows providers, registry installation and optional features.
+- Compare ordered and interleaved waiter cancellation/refill workloads.
 
 - A panicking timer wake callback no longer interrupts dispatch of other
   due timers on the native reactor. A panicking socket readiness callback
@@ -137,5 +140,5 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Deterministic, Tokio-free unit tests driven by a self-contained `block_on`
   driver and a controllable fake timer executor.
 
-[Unreleased]: https://github.com/F000NKKK/async-lattice/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/F000NKKK/async-lattice/commits/v0.1.0
+[0.2.0]: https://github.com/F000NKKK/async-lattice/compare/async-lattice-v0.1.0...v0.2.0
+[0.1.0]: https://github.com/F000NKKK/async-lattice/commits/async-lattice-v0.1.0

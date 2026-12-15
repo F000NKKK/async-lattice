@@ -50,6 +50,9 @@ Tokio, `async-io`, `futures::executor` или собственный.
 | `async-lattice-core` | Переносимые асинхронные примитивы |
 | `async-lattice-platform` | Контракты готовности I/O |
 | `async-lattice-backend-linux` | Собственный epoll/eventfd |
+| `async-lattice-backend-darwin` | Нативный kqueue/EVFILT_USER |
+| `async-lattice-backend-windows` | Нативный Winsock WSAPoll |
+| `async-lattice-backend-native` | Общий реактор, ожидания и таймеры |
 | `async-lattice` | Публичный фасад, опциональный feature `native` |
 
 На Linux, macOS и Windows приложение явно выбирает режим. Runtime работает на
@@ -75,10 +78,10 @@ Tokio, `async-io`, `futures::executor` или собственный.
   через стабильные re-export'ы, поэтому вся экосистема разделяет один
   выверенный контракт вместо копирования тонкой асинхронной обвязки.
 
-> **Статус:** `0.1` — начальная линия разработки, крейт ещё не опубликован
-> на crates.io. Текущее состояние — в [CHANGELOG.md](CHANGELOG.md).
+> **Релиз 0.2.0:** Rust 1.100+, редакция 2024 и каноническая Mem Materia 0.2.0.
+> История релизов — в [CHANGELOG.md](CHANGELOG.md).
 
-Для проверки архивов core и platform до выпуска запустите
+Для проверки архивов core и platform запустите
 `python3 scripts/check_packages.py` (Python 3.11+). Проверка использует
 опубликованные крейты Mem Materia 0.2.0 из crates.io, закреплённые
 в Cargo.lock, без локальной подмены источника.
@@ -116,22 +119,30 @@ Tokio, `async-io`, `futures::executor` или собственный.
 | **Дедлайны** (`Sleep`, `timeout`, `TimeoutResult`, `TimeoutError`) | ✅ | ✅ | ✅ |
 | **Семафор** (`Semaphore`, `Permit`, `OwnedPermit`, ...) | ✅ | ✅ | ✅ |
 
-Крейт — чистый `std`: без нативного кода, потоков и I/O. CI гоняет полную
+Ядро использует `std`; нативный I/O изолирован в backend-крейтах. CI гоняет полную
 матрицу тестов на Linux, Windows и macOS.
 
 ## 📦 Установка
 
 ```toml
 [dependencies]
-async-lattice = "0.1"
+async-lattice = "0.2.0"
+# Опциональные нативный runtime и провайдеры готовности:
+# async-lattice = { version = "0.2.0", features = ["native"] }
 ```
 
-До первого релиза используйте репозиторий напрямую:
+По умолчанию фасад не запускает runtime и не выбирает нативный backend.
+Все семь крейтов имеют версию 0.2.0.
 
-```toml
-[dependencies]
-async-lattice = { git = "https://github.com/F000NKKK/async-lattice" }
-```
+| Крейт | Реестр | Документация |
+| --- | --- | --- |
+| `async-lattice` | [crates.io](https://crates.io/crates/async-lattice) | [docs.rs](https://docs.rs/async-lattice) |
+| `async-lattice-core` | [crates.io](https://crates.io/crates/async-lattice-core) | [docs.rs](https://docs.rs/async-lattice-core) |
+| `async-lattice-platform` | [crates.io](https://crates.io/crates/async-lattice-platform) | [docs.rs](https://docs.rs/async-lattice-platform) |
+| `async-lattice-backend-native` | [crates.io](https://crates.io/crates/async-lattice-backend-native) | [docs.rs](https://docs.rs/async-lattice-backend-native) |
+| `async-lattice-backend-linux` | [crates.io](https://crates.io/crates/async-lattice-backend-linux) | [docs.rs](https://docs.rs/async-lattice-backend-linux) |
+| `async-lattice-backend-darwin` | [crates.io](https://crates.io/crates/async-lattice-backend-darwin) | [docs.rs](https://docs.rs/async-lattice-backend-darwin) |
+| `async-lattice-backend-windows` | [crates.io](https://crates.io/crates/async-lattice-backend-windows) | [docs.rs](https://docs.rs/async-lattice-backend-windows) |
 
 ## 🎓 Быстрый старт
 

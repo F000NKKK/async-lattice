@@ -3,7 +3,7 @@
 Portable async primitives and explicitly driven native readiness for Lattice.
 Core depends only on Materia Core; Platform is dependency-free. Native backends are opt-in
 at the facade; no runtime is started implicitly. Edition 2024, MSRV 1.100.
-Development line 0.1.0; see [CHANGELOG.md](CHANGELOG.md) for release history.
+Release 0.2.0; see [CHANGELOG.md](CHANGELOG.md) for release history.
 
 ## Workspace map
 
@@ -11,7 +11,7 @@ Development line 0.1.0; see [CHANGELOG.md](CHANGELOG.md) for release history.
 | --- | --- | --- |
 | async-lattice-core | Executor, scheduler, I/O, timers, queues and synchronization primitives | mem-materia-core |
 | async-lattice-platform | Readiness provider contracts | None |
-| async-lattice-backend-native | Shared native reactor, runtime, waiter and timer machinery | core, platform |
+| async-lattice-backend-native | Shared native reactor, runtime, waiter and timer machinery | core, platform, Materia native, target-specific libc |
 | async-lattice-backend-linux | epoll/eventfd provider | backend-native (Linux) |
 | async-lattice-backend-darwin | kqueue/EVFILT_USER provider | backend-native (macOS) |
 | async-lattice-backend-windows | Winsock WSAPoll provider | backend-native (Windows) |

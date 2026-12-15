@@ -1,11 +1,12 @@
 [package]
 name = "async-lattice-backend-windows"
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Caller-driven native Winsock readiness backend for Async Lattice."
+readme = "README.md"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 async-lattice-backend-native.workspace = true
@@ -13,3 +14,7 @@ async-lattice-backend-native.workspace = true
 [dev-dependencies]
 async-lattice-core.workspace = true
 async-lattice-platform.workspace = true
+
+[package.metadata.docs.rs]
+default-target = "x86_64-pc-windows-msvc"
+targets = ["x86_64-pc-windows-msvc"]

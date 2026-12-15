@@ -1,5 +1,7 @@
 # Async Lattice architecture
 
+Async Lattice 0.2.0 uses Rust 1.100+, edition 2024, and Cargo resolver 3.
+
 [Русский](ARCHITECTURE.ru.md) · [Overview](README.md) · [Shared rules](RULES.md)
 
 ## Crate boundaries
@@ -64,9 +66,9 @@ thread lifecycle, cancellation, or memory safety. New dependencies, members
 and feature contracts require architecture review; native behavior still
 requires platform tests.
 
-## First release platform gate
+## Native platform release gate
 
-The first published native Async and Transport packages require Linux,
+Native Async and Transport releases require Linux,
 Windows and macOS support with the same public provider contracts.
 A platform selector alone is not evidence of support. Each platform
 must run real loopback TCP and UDP, readiness cancellation, independent

@@ -85,10 +85,10 @@ pool is provided. A Windows IOCP completion backend remains a future extension.
   stable re-exports, so the whole ecosystem shares one reviewed contract
   instead of duplicating subtle async plumbing.
 
-> **Status:** `0.1` is the initial development line and is not yet published
-> to crates.io. See [CHANGELOG.md](CHANGELOG.md) for the current state.
+> **Release 0.2.0:** Rust 1.100+, edition 2024, and canonical Mem Materia 0.2.0.
+> See [CHANGELOG.md](CHANGELOG.md) for the release history.
 
-To verify the core and platform archives before publication, run
+To verify the core and platform archives, run
 `python3 scripts/check_packages.py` (Python 3.11+). The check verifies the
 archives against the published Mem Materia 0.2.0 crates using the locked
 crates.io source, without a local patch.
@@ -133,15 +133,23 @@ runs the full test matrix on Linux, Windows, and macOS.
 
 ```toml
 [dependencies]
-async-lattice = "0.1"
+async-lattice = "0.2.0"
+# Optional native runtime and readiness providers:
+# async-lattice = { version = "0.2.0", features = ["native"] }
 ```
 
-Until the first release, use the repository directly:
+The default facade starts no runtime and selects no native backend.
+All seven crates share version 0.2.0.
 
-```toml
-[dependencies]
-async-lattice = { git = "https://github.com/F000NKKK/async-lattice" }
-```
+| Crate | Registry | API reference |
+| --- | --- | --- |
+| `async-lattice` | [crates.io](https://crates.io/crates/async-lattice) | [docs.rs](https://docs.rs/async-lattice) |
+| `async-lattice-core` | [crates.io](https://crates.io/crates/async-lattice-core) | [docs.rs](https://docs.rs/async-lattice-core) |
+| `async-lattice-platform` | [crates.io](https://crates.io/crates/async-lattice-platform) | [docs.rs](https://docs.rs/async-lattice-platform) |
+| `async-lattice-backend-native` | [crates.io](https://crates.io/crates/async-lattice-backend-native) | [docs.rs](https://docs.rs/async-lattice-backend-native) |
+| `async-lattice-backend-linux` | [crates.io](https://crates.io/crates/async-lattice-backend-linux) | [docs.rs](https://docs.rs/async-lattice-backend-linux) |
+| `async-lattice-backend-darwin` | [crates.io](https://crates.io/crates/async-lattice-backend-darwin) | [docs.rs](https://docs.rs/async-lattice-backend-darwin) |
+| `async-lattice-backend-windows` | [crates.io](https://crates.io/crates/async-lattice-backend-windows) | [docs.rs](https://docs.rs/async-lattice-backend-windows) |
 
 ## 🎓 Quick Start
 

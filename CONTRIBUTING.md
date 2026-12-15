@@ -5,6 +5,9 @@ Read [AGENTS.md](AGENTS.md), [RULES.md](RULES.md) and
 
 ## Development
 
+Use Rust 1.100.0 or newer (edition 2024, Cargo resolver 3). The 0.2.0
+workspace uses published Mem Materia 0.2.0; preserve the locked registry graph.
+
 - Keep domain contracts independent of platform and runtime. Preserve canonical
   types, explicit capabilities, ownership and compatibility.
 - Prefer borrowing and small changes. Explain unavoidable allocations and
