@@ -1,10 +1,14 @@
-//! Recyclable two-level free-slot index. The first machine word is inline.
+//! Recyclable two-level free-slot index with one cached spill word.
 
 const BITS: usize = usize::BITS as usize;
 
 #[derive(Default)]
 pub(super) struct FreeSlots {
     first: usize,
+    // One spill word is owned by the cache, not the indexed storage.
+    // Zero denotes no cached spill word; the first word is separate.
+    cached_word: usize,
+    cached_mask: usize,
     // Spill word i describes slots (i + 1) * BITS .. (i + 2) * BITS.
     words: Vec<usize>,
     // Bit i is set exactly when spill word i is nonempty.
@@ -20,16 +24,33 @@ impl FreeSlots {
             self.first |= bit;
             return;
         }
-        let spill = word - 1;
-        let group = spill / BITS;
-        if spill >= self.words.len() {
-            // Reserve summary first: if the second resize unwinds, its
-            // additional zero words do not claim nonexistent free slots.
-            self.summary.resize(group + 1, 0);
-            self.words.resize(spill + 1, 0);
+        if self.cached_word != word {
+            self.switch_word(word);
         }
-        self.words[spill] |= bit;
-        self.summary[group] |= 1 << (spill % BITS);
+        self.cached_mask |= bit;
+    }
+
+    // Spill only when cancellation moves to another word. The indexed
+    // summary never contains the cached word, even if it is nonempty.
+    #[cold]
+    fn switch_word(&mut self, word: usize) {
+        if self.cached_mask != 0 {
+            let spill = self.cached_word - 1;
+            let group = spill / BITS;
+            if spill >= self.words.len() {
+                self.summary.resize(group + 1, 0);
+                self.words.resize(spill + 1, 0);
+            }
+            self.words[spill] = self.cached_mask;
+            self.summary[group] |= 1 << (spill % BITS);
+        }
+
+        let spill = word - 1;
+        self.cached_word = word;
+        self.cached_mask = self.words.get_mut(spill).map_or(0, core::mem::take);
+        if self.cached_mask != 0 {
+            self.summary[spill / BITS] &= !(1 << (spill % BITS));
+        }
     }
 
     #[inline]
@@ -38,6 +59,10 @@ impl FreeSlots {
         let bit = 1 << (index % BITS);
         if word == 0 {
             self.first &= !bit;
+            return;
+        }
+        if word == self.cached_word {
+            self.cached_mask &= !bit;
             return;
         }
         let spill = word - 1;
@@ -60,9 +85,26 @@ impl FreeSlots {
                 return Some(available.trailing_zeros() as usize);
             }
         }
+        let cached = if self.cached_mask != 0 && self.cached_word >= word {
+            let mut available = self.cached_mask;
+            if self.cached_word == word {
+                available &= usize::MAX << (cursor % BITS);
+            }
+            (available != 0)
+                .then(|| self.cached_word * BITS + available.trailing_zeros() as usize)
+        } else {
+            None
+        };
+        // There cannot be an indexed hole before a cached hole in the
+        // cursor's own word: that word is excluded from the summary.
+        if self.cached_word == word && cached.is_some() {
+            return cached;
+        }
         let spill = word.saturating_sub(1);
         let group = spill / BITS;
-        let summaries = self.summary.get(group..)?;
+        let Some(summaries) = self.summary.get(group..) else {
+            return cached;
+        };
         for (offset, &summary) in summaries.iter().enumerate() {
             let mut candidates = if offset == 0 {
                 summary & (usize::MAX << (spill % BITS))
@@ -72,6 +114,9 @@ impl FreeSlots {
             while candidates != 0 {
                 let bit = candidates.trailing_zeros() as usize;
                 let spill_index = (group + offset) * BITS + bit;
+                if cached.is_some_and(|index| index / BITS < spill_index + 1) {
+                    return cached;
+                }
                 let mut available = self.words[spill_index];
                 if word != 0 && spill_index == spill {
                     available &= usize::MAX << (cursor % BITS);
@@ -82,18 +127,20 @@ impl FreeSlots {
                 candidates &= candidates - 1;
             }
         }
-        None
+        cached
     }
 
     pub(super) fn clear(&mut self) {
         self.first = 0;
+        self.cached_word = 0;
+        self.cached_mask = 0;
         self.words.clear();
         self.summary.clear();
     }
 
     #[cfg(test)]
     pub(super) fn is_empty(&self) -> bool {
-        self.first == 0 && self.summary.iter().all(|&word| word == 0)
+        self.first == 0 && self.cached_mask == 0 && self.summary.iter().all(|&word| word == 0)
     }
 
     #[cfg(test)]
@@ -104,6 +151,7 @@ impl FreeSlots {
     #[cfg(test)]
     pub(super) fn count(&self) -> usize {
         self.first.count_ones() as usize
+            + self.cached_mask.count_ones() as usize
             + self
                 .words
                 .iter()
@@ -130,6 +178,40 @@ mod tests {
         }
         assert!(free.is_empty());
         assert_eq!(free.capacities(), (0, 0));
+    }
+
+    #[test]
+    fn cached_word_switches_preserve_order_and_do_not_duplicate_bits() {
+        let mut free = FreeSlots::default();
+        let low = BITS + 3;
+        let high = BITS * (BITS + 2) + 7;
+        free.insert(high);
+        free.insert(high);
+        assert_eq!(free.capacities(), (0, 0));
+        assert_eq!(free.count(), 1);
+        assert_eq!(free.first(0), Some(high));
+
+        free.insert(low);
+        free.insert(high + 1);
+        free.insert(high);
+        assert_eq!(free.count(), 3);
+        assert_eq!(free.first(0), Some(low));
+        assert_eq!(free.first(low + 1), Some(high));
+        free.remove(high);
+        assert_eq!(free.first(high), Some(high + 1));
+        free.remove(low);
+        assert_eq!(free.first(0), Some(high + 1));
+        free.remove(high + 1);
+        assert!(free.is_empty());
+
+        free.insert(low);
+        free.insert(0);
+        assert_eq!(free.first(0), Some(0));
+        let capacities = free.capacities();
+        free.clear();
+        assert_eq!(free.first(0), None);
+        assert_eq!(free.count(), 0);
+        assert_eq!(free.capacities(), capacities);
     }
 
     #[test]

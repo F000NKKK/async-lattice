@@ -168,6 +168,43 @@ fn sparse(width: usize) {
     assert!(!registry.finish_drain(&mut batch));
 }
 
+fn refill_half(width: usize, interleaved: bool) {
+    let mut registry = WaiterRegistry::new();
+    let mut keys = vec![None; width];
+    for key in &mut keys {
+        assert!(registry.register(key, Waker::noop().clone()).is_none());
+    }
+    let bits = usize::BITS as usize;
+    let rounds = (OPERATIONS / width).max(1);
+    let name = if interleaved {
+        "refill_interleaved"
+    } else {
+        "refill_ordered"
+    };
+    measure(&format!("{name}_{width}"), rounds * width, || {
+        for _ in 0..rounds {
+            if interleaved {
+                for bit in (0..bits).step_by(2) {
+                    for key in keys.iter_mut().skip(bit).step_by(bits) {
+                        assert!(registry.remove(key).is_some());
+                    }
+                }
+            } else {
+                for key in keys.iter_mut().step_by(2) {
+                    assert!(registry.remove(key).is_some());
+                }
+            }
+            for (index, key) in keys.iter_mut().enumerate().step_by(2) {
+                assert!(registry.register(key, Waker::noop().clone()).is_none());
+                assert_eq!(key.unwrap().1, index);
+            }
+        }
+    });
+    let mut batch = registry.start_drain().unwrap();
+    wake_drained(&mut batch);
+    assert!(!registry.finish_drain(&mut batch));
+}
+
 fn main() {
     println!(
         "case,operations,median_ns_per_op,min_ns_per_op,median_ops_per_sec,alloc_calls,realloc_calls,dealloc_calls,requested_bytes,released_bytes,net_bytes"
@@ -178,6 +215,10 @@ fn main() {
             dense(width, true);
             cold(width);
             sparse(width);
+            if width <= 16384 {
+                refill_half(width, false);
+                refill_half(width, true);
+            }
         }
     }
 }
