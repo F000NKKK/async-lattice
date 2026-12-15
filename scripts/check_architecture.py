@@ -35,6 +35,7 @@ POLICY = {
     PLATFORM: set(),
     NATIVE: {
         edge(CORE), edge(PLATFORM), edge(MATERIA_NATIVE),
+        edge(MATERIA_NATIVE, kind="dev"),
         edge("libc", 'cfg(any(target_os = "linux", target_os = "macos"))'),
     },
     FACADE: {
@@ -55,6 +56,12 @@ FEATURES = {
         **{os: {f"dep:{name}"} for os, name in BACKENDS.items()},
     },
 }
+
+
+def required_features(name, kind):
+    if name != MATERIA_NATIVE:
+        return set()
+    return {"runtime-dispatch", "aligned-pool"} if kind == "dev" else {"runtime-dispatch"}
 
 
 def violations(metadata):
@@ -94,7 +101,7 @@ def violations(metadata):
                     errors.append(f"{name}: Materia must use its canonical dependency without defaults")
                 if not (dep.get("source") or "").startswith("git+https://github.com/F000NKKK/mem-materia?rev="):
                     errors.append(f"{name}: Materia must use its pinned Git source")
-            expected_features = {"runtime-dispatch"} if other == MATERIA_NATIVE else set()
+            expected_features = required_features(other, dep.get("kind"))
             if set(dep["features"]) != expected_features:
                 errors.append(f"{name}: unexpected feature requests on {other}")
         for key in sorted(POLICY[name] - seen, key=repr):
@@ -124,10 +131,10 @@ def fixture():
             "dependencies": [
                 {"name": dep, "kind": None if kind == "normal" else kind,
                  "optional": opt, "target": cfg,
-                 "features": ["runtime-dispatch"] if dep == MATERIA_NATIVE else [],
+                 "features": sorted(required_features(dep, kind)),
                  "path": str(ROOT / "crates" / dep) if dep in POLICY else None,
                  "uses_default_features": dep not in (MATERIA, MATERIA_NATIVE),
-                 "source": "git+https://github.com/F000NKKK/mem-materia?rev=8eb716fd24bf998af74ff639c925326cee316e50" if dep in (MATERIA, MATERIA_NATIVE) else None}
+                 "source": "git+https://github.com/F000NKKK/mem-materia?rev=afd9cb912ea9a5f1d6c8e6f408233b725e1a8b57" if dep in (MATERIA, MATERIA_NATIVE) else None}
                 for dep, kind, cfg, opt in sorted(edges, key=repr)
             ],
             "features": {key: sorted(value)
@@ -175,6 +182,12 @@ class BoundaryTests(unittest.TestCase):
 
     def test_materia_native_feature_required(self):
         self.dependency(NATIVE, MATERIA_NATIVE)["features"] = []
+        self.assertTrue(any("feature requests" in e for e in violations(self.data)))
+
+    def test_materia_pool_does_not_leak_to_production(self):
+        normal = next(d for d in self.package(NATIVE)["dependencies"]
+                      if d["name"] == MATERIA_NATIVE and d["kind"] is None)
+        normal["features"].append("aligned-pool")
         self.assertTrue(any("feature requests" in e for e in violations(self.data)))
 
     def test_materia_revision_mismatch(self):
