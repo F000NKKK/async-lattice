@@ -296,3 +296,12 @@ decision, not a preferred spelling of a loop.
 
 Repository-specific rules remain applicable; reconcile conflicts explicitly
 rather than silently overriding established contracts.
+
+### Domain-local capability providers
+
+Define only the capabilities needed by each domain. Map the required
+intersection of lower-layer observations by named flags, without repeated
+CPU detection or raw mask casts. SDK alone aggregates enabled providers.
+No common hardware crate, reverse dependency or unrelated capability flags.
+Synthetic reports never authorize unsafe instructions. Keep canonical Git
+identities coherent and separate availability from measured dispatch policy.

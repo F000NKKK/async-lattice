@@ -148,3 +148,15 @@ The waiter registry uses an inline first free word and an index of nonempty
 spill words. Its generation, caller lock and notification ownership remain
 unchanged. These candidates are validated together against the current main
 revision, with no change to public types, dependencies or native backends.
+
+## Domain-local capability providers
+
+Async Platform defines runtime and bitmap capabilities without dependencies.
+The native backend inherits BMI1, BMI2 and POPCNT by named mapping from
+Materia's cached CPU snapshot. An initialized reactor reports its actual
+OS readiness capability; RuntimeHandle delegates to the reactor. No AVX
+or unrelated memory flags are imported. Availability does not imply a
+specialized Async kernel. Core and native Materia use one pinned Git source;
+Core still depends only on Materia Core. SDK alone composes all domains.
+The runtime integration test retains owned Slab leases across Pending,
+then verifies completion and shutdown reclaim the same bounded capacity.

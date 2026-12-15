@@ -1,0 +1,69 @@
+#![cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+
+use std::{
+    alloc::Layout,
+    future::{pending, poll_fn},
+    task::Poll,
+    time::{Duration, Instant},
+};
+
+use async_lattice_backend_native::Runtime;
+use async_lattice_core::{executor::TaskSpawner, runtime::oneshot};
+use mem_materia_backend_native::{AlignedPool, PoolError};
+
+#[test]
+fn runtime_reclaims_owned_slab_leases_after_poll_and_shutdown() {
+    const CAPACITY: usize = 131;
+    let pool = AlignedPool::new(Layout::from_size_align(129, 64).unwrap(), CAPACITY).unwrap();
+    let mut runtime = Runtime::new().unwrap();
+    let handle = runtime.handle();
+    let mut receivers = Vec::new();
+    for index in 0..CAPACITY {
+        let mut lease = pool.try_acquire().unwrap();
+        let value = index as u8;
+        lease.as_mut().fill(value);
+        let (sender, receiver) = oneshot::channel();
+        receivers.push(receiver);
+        handle.spawn_task(async move {
+            let mut first = true;
+            poll_fn(|cx| {
+                assert!(lease.as_ref().iter().all(|&byte| byte == value));
+                if first {
+                    first = false;
+                    cx.waker().wake_by_ref();
+                    Poll::Pending
+                } else {
+                    Poll::Ready(())
+                }
+            })
+            .await;
+            drop(lease);
+            assert!(sender.send(value).is_ok());
+        });
+    }
+    assert_eq!(pool.try_acquire().unwrap_err(), PoolError::Exhausted);
+    runtime
+        .block_on_until(Instant::now() + Duration::from_secs(10), async {
+            for (index, receiver) in receivers.into_iter().enumerate() {
+                assert_eq!(receiver.await.unwrap(), index as u8);
+            }
+        })
+        .unwrap();
+    assert_eq!(runtime.task_count(), 0);
+
+    for _ in 0..CAPACITY {
+        let mut lease = pool.try_acquire().unwrap();
+        assert_eq!(lease.as_ref(), [0; 129]);
+        lease.as_mut().fill(42);
+        handle.spawn_task(async move {
+            pending::<()>().await;
+            drop(lease);
+        });
+    }
+    assert_eq!(pool.try_acquire().unwrap_err(), PoolError::Exhausted);
+    runtime.shutdown();
+    assert_eq!(runtime.task_count(), 0);
+    let all: Vec<_> = (0..CAPACITY).map(|_| pool.try_acquire().unwrap()).collect();
+    assert!(all.iter().all(|lease| lease.as_ref() == [0; 129]));
+    assert_eq!(pool.try_acquire().unwrap_err(), PoolError::Exhausted);
+}
