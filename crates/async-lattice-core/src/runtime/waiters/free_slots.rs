@@ -94,6 +94,7 @@ impl FreeSlots {
         }
     }
 
+    #[cfg(test)]
     #[inline]
     pub(super) fn first(&self, cursor: usize) -> Option<usize> {
         let word = cursor / BITS;
@@ -192,9 +193,38 @@ impl FreeSlots {
                 return Some(word * BITS + bit);
             }
         }
-        let index = self.first(cursor)?;
-        self.remove(index);
-        Some(index)
+        // The current word has no eligible bits. Start at the following
+        // spill word and consume the first summarized vacancy directly.
+        self.take_after_word(word)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn take_after_word(&mut self, word: usize) -> Option<usize> {
+        // Spill index zero describes absolute word one. Absolute word
+        // 'word' has already been checked (including the inline word).
+        let group = word / BITS;
+        let mut base = group * GROUP;
+        let mut word_base = group * BITS + 1;
+        let mut mask = usize::MAX << (word % BITS);
+        while let Some(&summary) = self.spill.get(base) {
+            let candidates = summary & mask;
+            if candidates != 0 {
+                let bit = candidates.trailing_zeros() as usize;
+                let value = &mut self.spill[base + bit + 1];
+                debug_assert_ne!(*value, 0);
+                let slot = value.trailing_zeros() as usize;
+                *value &= !(1 << slot);
+                if *value == 0 {
+                    self.spill[base] &= !(1 << bit);
+                }
+                return Some((word_base + bit) * BITS + slot);
+            }
+            base += GROUP;
+            word_base += BITS;
+            mask = usize::MAX;
+        }
+        None
     }
 
     pub(super) fn clear(&mut self) {
@@ -354,6 +384,21 @@ mod tests {
         assert_eq!(free.take_first(boundary + 1), Some(boundary + 2));
         assert_eq!(free.take_first(boundary + 1), None);
         assert_eq!(free.take_first(0), Some(boundary));
+        assert!(free.is_empty());
+    }
+
+    #[test]
+    fn take_first_skips_empty_summary_groups_without_removing_earlier_slots() {
+        let mut free = FreeSlots::default();
+        let far = BITS * (BITS * 4 + 1);
+        for index in [BITS + 1, far, far + BITS - 1, far + BITS] {
+            free.insert(index);
+        }
+        assert_eq!(free.take_first(BITS + 2), Some(far));
+        assert_eq!(free.take_first(far + 1), Some(far + BITS - 1));
+        assert_eq!(free.take_first(far + 1), Some(far + BITS));
+        assert_eq!(free.take_first(far), None);
+        assert_eq!(free.take_first(0), Some(BITS + 1));
         assert!(free.is_empty());
     }
 
