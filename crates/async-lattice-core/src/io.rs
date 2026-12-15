@@ -596,10 +596,7 @@ mod tests {
             second_ptr.wrapping_add(3)
         );
         drop(chunks);
-        assert!(matches!(
-            message.pop_front(),
-            Some(BufferSegment::Owned(_))
-        ));
+        assert!(matches!(message.pop_front(), Some(BufferSegment::Owned(_))));
         assert!(matches!(
             message.pop_front(),
             Some(BufferSegment::Shared(_))
@@ -653,8 +650,8 @@ mod tests {
     fn vectored_write_rejects_invalid_progress() {
         let mut writer = writer([Ok(4)]);
         let mut ranges = [io::IoSlice::new(b"abc")];
-        let error = crate::testsupport::block_on(write_all_vectored(&mut writer, &mut ranges))
-            .unwrap_err();
+        let error =
+            crate::testsupport::block_on(write_all_vectored(&mut writer, &mut ranges)).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     }
 
