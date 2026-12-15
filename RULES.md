@@ -299,11 +299,9 @@ rather than silently overriding established contracts.
 
 ### Domain-local capability providers
 
-Platform declares only capabilities relevant to its domain. Native adapters
-map overlapping observations from lower layers by named flags, and detect
-only additional capabilities they actually need. Materia owns its memory
-and bitmap instruction observations; Async inherits the relevant subset.
-SDK alone aggregates enabled providers and re-exports domain types. No
-shared hardware crate, reverse dependencies, raw bit casts or unrelated
-capabilities in intermediate libraries. A synthetic report is not evidence
-for executing unsafe code. Hardware dispatch must have a measured policy.
+Define only the capabilities needed by each domain. Map the required
+intersection of lower-layer observations by named flags, without repeated
+CPU detection or raw mask casts. SDK alone aggregates enabled providers.
+No common hardware crate, reverse dependency or unrelated capability flags.
+Synthetic reports never authorize unsafe instructions. Keep canonical Git
+identities coherent and separate availability from measured dispatch policy.

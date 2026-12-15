@@ -96,9 +96,9 @@ cryptographic implementation already provides zero-copy I/O.
 - `async_lattice::io::OwnedBuffer<B>` is a re-export of Materia's
   move-only range adapter. It accepts existing owners and narrows a view
   without copying. It is not a new allocator or a mandatory refcount.
-- `Registered::read_owned` moves an initialized storage owner into a native
-  receive operation. It returns the original owner narrowed to the received
-  prefix, plus adapter metadata. Cancellation and errors drop the owner and
+- `Registered::read_owned` moves a caller-selected initialized storage owner
+  into native receive, returning the original owner narrowed to the received
+  prefix with adapter metadata. Cancellation and errors drop the owner and
   release the underlying lease. Async does not choose or allocate a pool.
 - Pure wire codecs continue accepting borrowed slices. They do not need
   to depend on a particular pool, executor or storage owner.
@@ -140,16 +140,30 @@ publishing; dependent repositories must coordinate Git revisions. The changed
 canonical type identity and error/Debug representations require downstream
 verification.
 
+## Runtime stabilization candidate
+
+The integrated scheduler keeps the current main branch's borrowed driver
+wake and panic-isolated task destruction, while coalescing concurrent
+wakes with an AcqRel per-task flag. Work ownership moves without caching
+Wakers. The integrated comparison against current main rejected stack
+batching: it regressed self-wake and small-budget workloads. Keep the
+single-entry driver path and remeasure the integrated candidate.
+The waiter registry uses an inline first free word and an index of nonempty
+spill words. Its generation, caller lock and notification ownership remain
+unchanged. These candidates are validated together against the current main
+revision, with no change to public types, dependencies or native backends.
+
 ## Domain-local capability providers
 
-Async Platform defines only runtime and bitmap-kernel capabilities. The
-native adapter inherits BMI1, BMI2 and POPCNT by named mapping from the
-cached Materia provider; it does not probe CPU instructions independently.
-A successfully constructed Reactor reports its actual epoll, kqueue or
-WSAPoll backend. RuntimeHandle delegates to its reactor. No AVX, crypto
-or unrelated memory flags are imported. These flags describe available
-capabilities, not a claim that every optimized kernel is implemented.
-Core retains only its canonical Materia Core edge; Platform has no
-external dependencies. Only the native backend adds the pinned Materia
-native provider with runtime-dispatch enabled. Both Materia crates use
-the identical revision. SDK is the sole composition root for all domains.
+Async Platform defines runtime and bitmap capabilities without dependencies.
+The native backend inherits BMI1, BMI2 and POPCNT by named mapping from
+Materia's cached CPU snapshot. An initialized reactor reports its actual
+OS readiness capability; RuntimeHandle delegates to the reactor. No AVX
+or unrelated memory flags are imported. Availability does not imply a
+specialized Async kernel. Core and native Materia use one pinned Git source;
+Core still depends only on Materia Core. SDK alone composes all domains.
+The runtime integration test retains owned Slab leases across Pending,
+then verifies completion and shutdown reclaim the same bounded capacity.
+A separate worker test splits one pool lease into shared immutable ranges,
+cancels one owning task, and checks that the other keeps the slot reserved
+until its own completion. Both views keep their original byte addresses.

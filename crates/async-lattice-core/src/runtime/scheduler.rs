@@ -9,7 +9,7 @@ use std::{
     panic::{AssertUnwindSafe, catch_unwind},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError, Weak,
-        atomic::{AtomicU8, Ordering},
+        atomic::{AtomicBool, AtomicU8, Ordering},
     },
     task::{Context, Poll, Wake, Waker},
 };
@@ -40,10 +40,19 @@ struct Signal {
     id: u64,
     queue: Weak<Queue>,
     status: AtomicU8,
+    // True means a ready entry exists or a producer owns its publication.
+    queued: AtomicBool,
 }
 
 impl Signal {
+    #[inline]
     fn schedule(&self) {
+        // Every wake participates in the RMW publication order, even when
+        // coalesced. The driver acquires the preceding writes when it
+        // clears this flag immediately before polling.
+        if self.queued.swap(true, Ordering::AcqRel) {
+            return;
+        }
         if let Some(queue) = self.queue.upgrade() {
             queue.enqueue(self.id);
         }
@@ -66,10 +75,13 @@ impl Wake for Signal {
     }
 }
 
-struct Entry {
+struct Work {
     signal: Arc<Signal>,
-    future: Option<BoxTask>,
-    queued: bool,
+    future: BoxTask,
+}
+
+struct Entry {
+    work: Option<Work>,
 }
 
 #[derive(Default)]
@@ -92,13 +104,11 @@ impl Queue {
 
     fn enqueue(&self, id: u64) {
         let mut state = self.lock();
-        let Some(entry) = state.tasks.get_mut(&id) else {
-            return;
-        };
-        if entry.queued {
+        // The producer that changed queued from false to true owns this
+        // insertion. A task may have completed before it acquired the lock.
+        if !state.tasks.contains_key(&id) {
             return;
         }
-        entry.queued = true;
         let wake = state.ready.is_empty();
         state.ready.push_back(id);
         drop(state);
@@ -158,13 +168,15 @@ impl Spawner {
                     id,
                     queue: Arc::downgrade(&queue),
                     status: AtomicU8::new(ACTIVE),
+                    queued: AtomicBool::new(true),
                 });
                 state.tasks.insert(
                     id,
                     Entry {
-                        signal: Arc::clone(&signal),
-                        future: Some(future),
-                        queued: true,
+                        work: Some(Work {
+                            signal: Arc::clone(&signal),
+                            future,
+                        }),
                     },
                 );
                 let wake = state.ready.is_empty();
@@ -182,6 +194,7 @@ impl Spawner {
             id: 0,
             queue: Weak::new(),
             status: AtomicU8::new(CANCELLED),
+            queued: AtomicBool::new(false),
         }))
     }
 }
@@ -227,51 +240,57 @@ impl Scheduler {
     pub fn run_ready(&mut self, budget: usize) -> usize {
         let mut count = 0;
         while count < budget {
-            let work = {
-                let mut state = self.0.lock();
-                let Some(id) = state.ready.pop_front() else {
-                    break;
-                };
-                state.tasks.get_mut(&id).map(|entry| {
-                    entry.queued = false;
-                    (
-                        id,
-                        Arc::clone(&entry.signal),
-                        entry.future.take().expect("single driver owns task"),
-                    )
-                })
+            let mut state = self.0.lock();
+            let Some(id) = state.ready.pop_front() else {
+                break;
             };
-            // Count stale queue entries too, so cleanup remains bounded.
+            let work = state
+                .tasks
+                .get_mut(&id)
+                .map(|entry| entry.work.take().expect("single driver owns task"));
+            drop(state);
             count += 1;
-            let Some((id, signal, mut future)) = work else {
+            let Some(mut work) = work else {
                 continue;
             };
-            if signal.status.load(Ordering::Acquire) == ACTIVE {
-                let waker = Waker::from(Arc::clone(&signal));
-                let mut cx = Context::from_waker(&waker);
-                match catch_unwind(AssertUnwindSafe(|| future.as_mut().poll(&mut cx))) {
-                    Ok(Poll::Pending) => {}
-                    Ok(Poll::Ready(())) => signal.finish(COMPLETED),
-                    Err(payload) => {
-                        signal.finish(PANICKED);
-                        drop_panic_payload_guarded(payload);
-                    }
-                }
-            }
-            if signal.status.load(Ordering::Acquire) == ACTIVE {
+            if Self::poll_work(&mut work) {
                 self.0
                     .lock()
                     .tasks
                     .get_mut(&id)
                     .expect("driver owns task")
-                    .future = Some(future);
+                    .work = Some(work);
             } else {
-                let entry = self.0.lock().tasks.remove(&id);
-                drop(entry);
-                isolate(move || drop(future));
+                self.remove_finished(id, work);
             }
         }
         count
+    }
+
+    #[inline]
+    fn poll_work(work: &mut Work) -> bool {
+        // Acquire preceding wake publications immediately before polling.
+        work.signal.queued.swap(false, Ordering::AcqRel);
+        if work.signal.status.load(Ordering::Acquire) == ACTIVE {
+            let waker = Waker::from(Arc::clone(&work.signal));
+            let mut cx = Context::from_waker(&waker);
+            match catch_unwind(AssertUnwindSafe(|| work.future.as_mut().poll(&mut cx))) {
+                Ok(Poll::Pending) => {}
+                Ok(Poll::Ready(())) => work.signal.finish(COMPLETED),
+                Err(payload) => {
+                    work.signal.finish(PANICKED);
+                    drop_panic_payload_guarded(payload);
+                }
+            }
+        }
+        work.signal.status.load(Ordering::Acquire) == ACTIVE
+    }
+
+    #[inline]
+    fn remove_finished(&self, id: u64, work: Work) {
+        let entry = self.0.lock().tasks.remove(&id);
+        drop(entry);
+        isolate(move || drop(work));
     }
 
     /// Closes admission and releases all owned futures. No user future is
@@ -284,12 +303,12 @@ impl Scheduler {
             state.ready.clear();
             std::mem::take(&mut state.tasks)
         };
-        for entry in tasks.values() {
-            entry.signal.finish(CANCELLED);
+        for work in tasks.values().filter_map(|entry| entry.work.as_ref()) {
+            work.signal.finish(CANCELLED);
         }
         for entry in tasks.into_values() {
-            if let Some(future) = entry.future {
-                isolate(move || drop(future));
+            if let Some(work) = entry.work {
+                isolate(move || drop(work));
             }
         }
     }

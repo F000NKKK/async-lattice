@@ -163,3 +163,62 @@ fn aligned_materia_lease_survives_udp_receive_until_the_last_view_is_gone() {
     assert_eq!(recovered.as_ref().as_ptr(), pointer);
     assert!(recovered.as_ref().iter().all(|&byte| byte == 0));
 }
+
+#[test]
+fn pooled_owned_receive_returns_slot_after_cancellation_error_and_delivery() {
+    use mem_materia_backend_native::{PoolError, SlabPool};
+    use std::alloc::Layout;
+
+    let pool = SlabPool::new(Layout::from_size_align(64, 64).unwrap(), 1).unwrap();
+    let mut runtime = Runtime::new().unwrap();
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let address = socket.local_addr().unwrap();
+    socket.set_nonblocking(true).unwrap();
+    let source = runtime.handle().reactor().register(socket).unwrap();
+    let mut lease = pool.try_acquire().unwrap();
+    let pointer = lease.as_ref().as_ptr();
+    lease.as_mut().fill(42);
+    {
+        let mut receive = std::pin::pin!(source.read_owned(lease, UdpSocket::recv_from));
+        assert!(
+            receive
+                .as_mut()
+                .poll(&mut Context::from_waker(Waker::noop()))
+                .is_pending()
+        );
+        assert_eq!(pool.try_acquire().unwrap_err(), PoolError::Exhausted);
+    }
+
+    let lease = pool.try_acquire().unwrap();
+    assert_eq!(lease.as_ref().as_ptr(), pointer);
+    assert_eq!(lease.as_ref(), [0; 64]);
+    let Err(error) = runtime
+        .block_on_until(
+            Instant::now() + Duration::from_secs(2),
+            source.read_owned(lease, |_, bytes| Ok((bytes.len() + 1, ()))),
+        )
+        .unwrap()
+    else {
+        panic!("invalid receive count must release the lease");
+    };
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+
+    let lease = pool.try_acquire().unwrap();
+    let sender = UdpSocket::bind("127.0.0.1:0").unwrap();
+    sender.send_to(b"pooled", address).unwrap();
+    let (received, peer) = runtime
+        .block_on_until(
+            Instant::now() + Duration::from_secs(2),
+            source.read_owned(lease, UdpSocket::recv_from),
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(received.as_ref(), b"pooled");
+    assert_eq!(received.as_ref().as_ptr(), pointer);
+    assert_eq!(peer, sender.local_addr().unwrap());
+    assert_eq!(pool.try_acquire().unwrap_err(), PoolError::Exhausted);
+    drop(received);
+    let recycled = pool.try_acquire().unwrap();
+    assert_eq!(recycled.as_ref().as_ptr(), pointer);
+    assert_eq!(recycled.as_ref(), [0; 64]);
+}

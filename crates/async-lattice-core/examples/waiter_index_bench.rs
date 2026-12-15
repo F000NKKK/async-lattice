@@ -1,0 +1,183 @@
+//! Identical waiter workloads with a separate allocation-counting pass.
+use std::{
+    alloc::{GlobalAlloc, Layout, System},
+    hint::black_box,
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
+    task::Waker,
+    time::Instant,
+};
+
+use async_lattice_core::runtime::waiters::{WaiterRegistry, wake_drained};
+
+struct CountingAllocator;
+
+static COUNTING: AtomicBool = AtomicBool::new(false);
+static ALLOCS: AtomicUsize = AtomicUsize::new(0);
+static REALLOCS: AtomicUsize = AtomicUsize::new(0);
+static BYTES: AtomicUsize = AtomicUsize::new(0);
+static DEALLOCS: AtomicUsize = AtomicUsize::new(0);
+static RELEASED: AtomicUsize = AtomicUsize::new(0);
+
+// SAFETY: all operations delegate to System with the original arguments.
+// Instrumentation uses atomics only and never performs allocations.
+unsafe impl GlobalAlloc for CountingAllocator {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        // SAFETY: the caller supplies the layout.
+        let result = unsafe { System.alloc(layout) };
+        if COUNTING.load(Relaxed) && !result.is_null() {
+            ALLOCS.fetch_add(1, Relaxed);
+            BYTES.fetch_add(layout.size(), Relaxed);
+        }
+        result
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        // SAFETY: the caller supplies the layout.
+        let result = unsafe { System.alloc_zeroed(layout) };
+        if COUNTING.load(Relaxed) && !result.is_null() {
+            ALLOCS.fetch_add(1, Relaxed);
+            BYTES.fetch_add(layout.size(), Relaxed);
+        }
+        result
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        // SAFETY: forward the allocation and layout supplied by the caller.
+        let result = unsafe { System.realloc(ptr, layout, size) };
+        if COUNTING.load(Relaxed) && !result.is_null() {
+            REALLOCS.fetch_add(1, Relaxed);
+            BYTES.fetch_add(size, Relaxed);
+            RELEASED.fetch_add(layout.size(), Relaxed);
+        }
+        result
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        if COUNTING.load(Relaxed) {
+            DEALLOCS.fetch_add(1, Relaxed);
+            RELEASED.fetch_add(layout.size(), Relaxed);
+        }
+        // SAFETY: forward the allocation and layout supplied by the caller.
+        unsafe { System.dealloc(ptr, layout) }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: CountingAllocator = CountingAllocator;
+
+const OPERATIONS: usize = 262_144;
+const SAMPLES: usize = 5;
+
+fn measure(name: &str, operations: usize, mut work: impl FnMut()) {
+    // Warm up reusable state and time without incrementing counters.
+    work();
+    work();
+    let mut samples = [0.0; SAMPLES];
+    for sample in &mut samples {
+        let start = Instant::now();
+        work();
+        *sample = start.elapsed().as_secs_f64() * 1e9 / operations as f64;
+    }
+    samples.sort_by(f64::total_cmp);
+
+    // Independent allocation pass; setup and reporting are excluded.
+    ALLOCS.store(0, Relaxed);
+    REALLOCS.store(0, Relaxed);
+    BYTES.store(0, Relaxed);
+    DEALLOCS.store(0, Relaxed);
+    RELEASED.store(0, Relaxed);
+    COUNTING.store(true, Relaxed);
+    work();
+    COUNTING.store(false, Relaxed);
+
+    let median = samples[SAMPLES / 2];
+    let throughput = 1e9 / median;
+    let allocated = BYTES.load(Relaxed);
+    let released = RELEASED.load(Relaxed);
+    let net = allocated as i128 - released as i128;
+    println!(
+        "{name},{operations},{median:.3},{:.3},{throughput:.0},{},{},{},{allocated},{released},{net}",
+        samples[0],
+        ALLOCS.load(Relaxed),
+        REALLOCS.load(Relaxed),
+        DEALLOCS.load(Relaxed),
+    );
+}
+
+fn dense(width: usize, cancel: bool) {
+    let mut registry = WaiterRegistry::new();
+    let mut keys = vec![None; width];
+    let rounds = (OPERATIONS / width).max(1);
+    let name = if cancel { "cancel_half" } else { "dense" };
+    measure(&format!("{name}_{width}"), rounds * width, || {
+        for _ in 0..rounds {
+            for key in &mut keys {
+                assert!(registry.register(key, Waker::noop().clone()).is_none());
+            }
+            if cancel {
+                for key in keys.iter_mut().step_by(2) {
+                    assert!(registry.remove(key).is_some());
+                }
+            }
+            let mut batch = registry.start_drain().unwrap();
+            wake_drained(&mut batch);
+            assert!(!registry.finish_drain(&mut batch));
+        }
+    });
+}
+
+fn cold(width: usize) {
+    let rounds = (OPERATIONS / width).max(1);
+    measure(&format!("cold_cancel_{width}"), rounds, || {
+        for _ in 0..rounds {
+            let mut registry = WaiterRegistry::new();
+            let mut keys = vec![None; width];
+            for key in &mut keys {
+                assert!(registry.register(key, Waker::noop().clone()).is_none());
+            }
+            assert!(registry.remove(&mut keys[width - 1]).is_some());
+            black_box(registry);
+        }
+    });
+}
+
+fn sparse(width: usize) {
+    let mut registry = WaiterRegistry::new();
+    let mut keys = vec![None; width];
+    for key in &mut keys {
+        assert!(registry.register(key, Waker::noop().clone()).is_none());
+    }
+    let rounds = (8_388_608 / width).clamp(32, 8192);
+    measure(&format!("sparse_reuse_{width}"), rounds * 2, || {
+        for _ in 0..rounds {
+            for index in [0, width - 1] {
+                assert!(registry.remove(&mut keys[index]).is_some());
+            }
+            for index in [0, width - 1] {
+                assert!(
+                    registry
+                        .register(&mut keys[index], Waker::noop().clone())
+                        .is_none()
+                );
+                assert_eq!(keys[index].unwrap().1, index);
+            }
+        }
+    });
+    let mut batch = registry.start_drain().unwrap();
+    wake_drained(&mut batch);
+    assert!(!registry.finish_drain(&mut batch));
+}
+
+fn main() {
+    println!(
+        "case,operations,median_ns_per_op,min_ns_per_op,median_ops_per_sec,alloc_calls,realloc_calls,dealloc_calls,requested_bytes,released_bytes,net_bytes"
+    );
+    for width in [1, 64, 4096, 16384, 262144] {
+        dense(width, false);
+        if width > 1 {
+            dense(width, true);
+            cold(width);
+            sparse(width);
+        }
+    }
+}

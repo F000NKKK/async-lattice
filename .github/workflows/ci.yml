@@ -5,7 +5,7 @@ name: CI
 
 on:
   push:
-    branches: [main, arch/capability-provider]
+    branches: [main, arch/capability-provider, integration/runtime-stabilization]
   pull_request:
 
 permissions:
@@ -104,3 +104,15 @@ jobs:
         run: cargo package --list --workspace --allow-dirty
       - name: Verify development packages with the locked Materia source
         run: python3 scripts/check_packages.py
+
+  miri-runtime-stabilization:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: miri
+      - run: cargo miri setup
+      - run: cargo miri test -p async-lattice-core --features test-support runtime::scheduler::tests
+      - run: cargo miri test -p async-lattice-core --features test-support runtime::waiters
