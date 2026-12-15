@@ -29,6 +29,9 @@ Linux, macOS and Windows share the cooperative task scheduler in
 async-lattice-core. The native Runtime owns the scheduler and reactor, while
 RuntimeHandle implements Clock, TaskSpawner and BackgroundExecutor. Task
 admission and wakes are thread-safe; each scheduler has exactly one driver.
+The scheduler isolates unwinding from each task's destructor outside its
+queue lock. Cancellation, rejected admission and shutdown still release
+other tasks even when one destructor panics.
 
 The native ThreadPool starts a fixed number of drivers explicitly. Every
 worker has its own Runtime and native I/O registrations. A shared, non-owning

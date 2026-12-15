@@ -3,6 +3,26 @@ use std::sync::atomic::AtomicUsize;
 
 struct DropProbe(Arc<AtomicUsize>);
 
+struct PanickingDrop {
+    drops: Arc<AtomicUsize>,
+    outcome: Poll<()>,
+}
+
+impl Future for PanickingDrop {
+    type Output = ();
+
+    fn poll(self: std::pin::Pin<&mut Self>, _: &mut Context<'_>) -> Poll<()> {
+        self.outcome
+    }
+}
+
+impl Drop for PanickingDrop {
+    fn drop(&mut self) {
+        self.drops.fetch_add(1, Ordering::Relaxed);
+        panic!("task destructor");
+    }
+}
+
 impl Drop for DropProbe {
     fn drop(&mut self) {
         self.0.fetch_add(1, Ordering::Relaxed);
@@ -116,6 +136,61 @@ fn a_panicking_task_does_not_stop_the_next_task() {
     scheduler.run_ready(2);
     assert_eq!(failed.status(), TaskStatus::Panicked);
     assert_eq!(next.status(), TaskStatus::Completed);
+}
+
+#[test]
+fn future_destructor_panic_does_not_interrupt_ready_queue() {
+    for (outcome, status) in [
+        (Poll::Ready(()), TaskStatus::Completed),
+        (Poll::Pending, TaskStatus::Cancelled),
+    ] {
+        let drops = Arc::new(AtomicUsize::new(0));
+        let mut scheduler = Scheduler::new(Waker::noop().clone());
+        let first = scheduler.spawner().spawn_task(PanickingDrop {
+            drops: Arc::clone(&drops),
+            outcome,
+        });
+        if outcome.is_pending() {
+            assert_eq!(scheduler.run_ready(1), 1);
+            first.cancel();
+        }
+        let next = scheduler.spawner().spawn_task(async {});
+        assert_eq!(scheduler.run_ready(2), 2);
+        assert_eq!(first.status(), status);
+        assert_eq!(next.status(), TaskStatus::Completed);
+        assert_eq!(drops.load(Ordering::Relaxed), 1);
+        assert_eq!(scheduler.task_count(), 0);
+    }
+}
+
+#[test]
+fn closing_releases_remaining_tasks_and_returns_cancelled_on_rejection() {
+    let mut scheduler = Scheduler::new(Waker::noop().clone());
+    let spawner = scheduler.spawner();
+    let make_task = |drops: &Arc<AtomicUsize>| PanickingDrop {
+        drops: Arc::clone(drops),
+        outcome: Poll::Pending,
+    };
+    let drops = Arc::new(AtomicUsize::new(0));
+    let first = spawner.spawn_task(make_task(&drops));
+    let other_drops = Arc::new(AtomicUsize::new(0));
+    let probe = DropProbe(Arc::clone(&other_drops));
+    let other = spawner.spawn_task(async move { drop(probe) });
+    scheduler.close();
+    assert_eq!(first.status(), TaskStatus::Cancelled);
+    assert_eq!(other.status(), TaskStatus::Cancelled);
+    assert_eq!(other_drops.load(Ordering::Relaxed), 1);
+    assert_eq!(drops.load(Ordering::Relaxed), 1);
+    assert_eq!(
+        spawner.spawn_task(make_task(&drops)).status(),
+        TaskStatus::Cancelled
+    );
+    drop(scheduler);
+    assert_eq!(
+        spawner.spawn_task(make_task(&drops)).status(),
+        TaskStatus::Cancelled
+    );
+    assert_eq!(drops.load(Ordering::Relaxed), 3);
 }
 
 #[test]

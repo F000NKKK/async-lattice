@@ -84,7 +84,7 @@ impl WakerSlot {
 // A panic payload can own resources, so normally destroy it. Its destructor
 // may itself panic; contain that panic too. Bound the number of attempts
 // because arbitrary foreign code can produce an infinite chain of payloads.
-fn isolate(action: impl FnOnce()) {
+pub(super) fn isolate(action: impl FnOnce()) {
     if let Err(payload) = catch_unwind(AssertUnwindSafe(action)) {
         drop_panic_payload_guarded(payload);
     }

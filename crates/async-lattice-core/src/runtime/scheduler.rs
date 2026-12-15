@@ -1,7 +1,7 @@
 //! Portable cooperative task scheduling, with an explicit single driver.
 //!
-//! Wakes are coalesced in a FIFO. Neither scheduling nor cancellation polls
-//! or destroys user futures inline. Only the owner drives or closes tasks.
+//! Wakes are coalesced in a FIFO. Once admitted, futures are only polled or
+//! destroyed by the owner; cancellation merely queues cleanup.
 
 use std::{
     collections::{HashMap, VecDeque},
@@ -16,7 +16,7 @@ use std::{
 
 use crate::executor::{BackgroundTask, BoxTask, TaskSpawner};
 
-use super::waker::{drop_panic_payload_guarded, wake_ref_guarded};
+use super::waker::{drop_panic_payload_guarded, isolate, wake_ref_guarded};
 
 const ACTIVE: u8 = 0;
 const COMPLETED: u8 = 1;
@@ -177,7 +177,7 @@ impl Spawner {
             }
         }
         // No driver can own this task. Destroy it outside scheduler locks.
-        drop(future);
+        isolate(move || drop(future));
         TaskHandle(Arc::new(Signal {
             id: 0,
             queue: Weak::new(),
@@ -268,14 +268,15 @@ impl Scheduler {
             } else {
                 let entry = self.0.lock().tasks.remove(&id);
                 drop(entry);
-                drop(future);
+                isolate(move || drop(future));
             }
         }
         count
     }
 
     /// Closes admission and releases all owned futures. No user future is
-    /// dropped while the queue mutex is held.
+    /// dropped while the queue mutex is held. A destructor panic does not
+    /// interrupt cleanup of any other task.
     pub fn close(&mut self) {
         let tasks = {
             let mut state = self.0.lock();
@@ -286,7 +287,11 @@ impl Scheduler {
         for entry in tasks.values() {
             entry.signal.finish(CANCELLED);
         }
-        drop(tasks);
+        for entry in tasks.into_values() {
+            if let Some(future) = entry.future {
+                isolate(move || drop(future));
+            }
+        }
     }
 }
 

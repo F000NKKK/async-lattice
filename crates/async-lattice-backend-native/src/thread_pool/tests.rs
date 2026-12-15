@@ -4,7 +4,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use async_lattice_core::runtime::{scheduler::TaskStatus, timer::Clock};
+use async_lattice_core::{
+    executor::BackgroundTask,
+    runtime::{scheduler::TaskStatus, timer::Clock},
+};
 
 use super::*;
 
@@ -29,6 +32,36 @@ fn worker_stays_available_after_a_task_panic_payload_panics_on_drop() {
     completed.recv_timeout(LIMIT).unwrap();
     owner.shutdown().unwrap();
     assert_eq!(failed.status(), TaskStatus::Panicked);
+    assert_eq!(next.status(), TaskStatus::Completed);
+}
+
+#[test]
+fn worker_stays_available_after_cancellation_drops_a_panicking_future() {
+    struct PanickingDrop;
+
+    impl Drop for PanickingDrop {
+        fn drop(&mut self) {
+            panic!("cancelled task destructor");
+        }
+    }
+
+    let owner = ThreadPool::new(NonZeroUsize::MIN).unwrap();
+    let pool = owner.handle();
+    let (armed, started) = mpsc::channel();
+    let probe = PanickingDrop;
+    let first = pool.spawn_task(async move {
+        let _owned = probe;
+        armed.send(()).unwrap();
+        pending::<()>().await;
+    });
+    started.recv_timeout(LIMIT).unwrap();
+    first.cancel();
+
+    let (done, completed) = mpsc::channel();
+    let next = pool.spawn_task(async move { done.send(()).unwrap() });
+    completed.recv_timeout(LIMIT).unwrap();
+    owner.shutdown().unwrap();
+    assert_eq!(first.status(), TaskStatus::Cancelled);
     assert_eq!(next.status(), TaskStatus::Completed);
 }
 
