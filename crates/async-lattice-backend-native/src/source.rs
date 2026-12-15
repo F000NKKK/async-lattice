@@ -136,7 +136,9 @@ impl<T> Waiter<'_, T> {
             (None, None)
         };
         drop(state);
-        drop(old);
+        if let Some(old) = old {
+            drop_guarded(old);
+        }
         if let Some(waker) = read {
             waker.wake();
         }

@@ -78,7 +78,7 @@ impl Future for SleepUntil<'_> {
         let mut state = reactor.lock();
         if Instant::now() >= deadline {
             drop(state);
-            drop(waker);
+            drop_guarded(waker);
             self.remove();
             return Poll::Ready(());
         }
@@ -97,7 +97,9 @@ impl Future for SleepUntil<'_> {
         let old = state.timers.insert((deadline, token), waker);
         drop(state);
         self.token = Some(token);
-        drop(old);
+        if let Some(old) = old {
+            drop_guarded(old);
+        }
         // Interrupt a native wait based on the previous earliest deadline.
         if earlier {
             reactor.wake_by_ref();

@@ -439,4 +439,71 @@ mod tests {
         reactor.0.dispatch(token, READ);
         assert!(matches!(retry.as_mut().poll(&mut cx), Poll::Ready(Ok(()))));
     }
+
+    #[test]
+    fn replacing_timer_waker_still_notifies_its_new_owner() {
+        let reactor = Reactor::new().unwrap();
+        let drops = Arc::new(AtomicUsize::new(0));
+        let wakes = Arc::new(AtomicUsize::new(0));
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let mut timer = reactor.sleep_until(deadline);
+        {
+            let waker = Waker::from(Arc::new(DropPanic(Arc::clone(&drops))));
+            assert!(
+                Pin::new(&mut timer)
+                    .poll(&mut Context::from_waker(&waker))
+                    .is_pending()
+            );
+        }
+        let waker = Waker::from(Arc::new(TestWake {
+            wakes: Arc::clone(&wakes),
+            panics: false,
+        }));
+        assert!(
+            Pin::new(&mut timer)
+                .poll(&mut Context::from_waker(&waker))
+                .is_pending()
+        );
+        assert_eq!(drops.load(Ordering::SeqCst), 1);
+        {
+            let mut state = reactor.0.lock();
+            let ((_, token), parked) = state.timers.pop_first().unwrap();
+            assert!(parked.will_wake(&waker));
+            state.timers.insert((Instant::now(), token), parked);
+        }
+        reactor.wait(Duration::ZERO).unwrap();
+        assert_eq!(wakes.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn replacing_socket_waker_still_notifies_its_new_owner() {
+        use async_lattice_platform::readiness::ReadySource;
+
+        let reactor = Reactor::new().unwrap();
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket.set_nonblocking(true).unwrap();
+        let registered = reactor.register(socket).unwrap();
+        let token = *reactor.0.lock().entries.keys().next().unwrap();
+        let drops = Arc::new(AtomicUsize::new(0));
+        let wakes = Arc::new(AtomicUsize::new(0));
+        let mut read = async_lattice_core::pin!(registered.ready(Interest::Read));
+        {
+            let waker = Waker::from(Arc::new(DropPanic(Arc::clone(&drops))));
+            assert!(
+                read.as_mut()
+                    .poll(&mut Context::from_waker(&waker))
+                    .is_pending()
+            );
+        }
+        let waker = Waker::from(Arc::new(TestWake {
+            wakes: Arc::clone(&wakes),
+            panics: false,
+        }));
+        let mut cx = Context::from_waker(&waker);
+        assert!(read.as_mut().poll(&mut cx).is_pending());
+        assert_eq!(drops.load(Ordering::SeqCst), 1);
+        reactor.0.dispatch(token, READ);
+        assert_eq!(wakes.load(Ordering::SeqCst), 1);
+        assert!(matches!(read.as_mut().poll(&mut cx), Poll::Ready(Ok(()))));
+    }
 }
