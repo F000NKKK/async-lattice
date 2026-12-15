@@ -7,7 +7,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 - A panicking timer wake callback no longer interrupts dispatch of other
-  due timers on the native reactor.
+  due timers on the native reactor. A panicking socket readiness callback
+  also no longer interrupts dispatch to other waiters.
 
 - Add an explicit native ThreadPool with independent workers, round-robin
   task submission and cancellation on shutdown.

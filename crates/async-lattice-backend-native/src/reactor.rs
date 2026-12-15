@@ -130,10 +130,10 @@ impl Inner {
         }
         drop(state);
         if let Some(waker) = read {
-            waker.wake();
+            wake_guarded(waker);
         }
         if let Some(waker) = write {
-            waker.wake();
+            wake_guarded(waker);
         }
     }
 }
@@ -283,15 +283,15 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    struct TimerWake {
+    struct TestWake {
         wakes: Arc<AtomicUsize>,
         panics: bool,
     }
 
-    impl Wake for TimerWake {
+    impl Wake for TestWake {
         fn wake(self: Arc<Self>) {
             self.wakes.fetch_add(1, Ordering::SeqCst);
-            assert!(!self.panics, "timer consumer panicked");
+            assert!(!self.panics, "consumer panicked");
         }
     }
 
@@ -307,7 +307,7 @@ mod tests {
             for (token, wakes, panics) in [(0, &bad, true), (1, &good, false)] {
                 state.timers.insert(
                     (deadline, token),
-                    Waker::from(Arc::new(TimerWake {
+                    Waker::from(Arc::new(TestWake {
                         wakes: Arc::clone(wakes),
                         panics,
                     })),
@@ -319,5 +319,48 @@ mod tests {
         assert_eq!(bad.load(Ordering::SeqCst), 1);
         assert_eq!(good.load(Ordering::SeqCst), 1);
         assert_eq!(reactor.wait(Duration::ZERO).unwrap(), 0);
+    }
+
+    #[test]
+    fn panicking_read_waker_does_not_skip_write_notification() {
+        use async_lattice_platform::readiness::ReadySource;
+
+        let reactor = Reactor::new().unwrap();
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket.set_nonblocking(true).unwrap();
+        let registered = reactor.register(socket).unwrap();
+        let token = *reactor.0.lock().entries.keys().next().unwrap();
+        let reads = Arc::new(AtomicUsize::new(0));
+        let writes = Arc::new(AtomicUsize::new(0));
+        let read_waker = Waker::from(Arc::new(TestWake {
+            wakes: Arc::clone(&reads),
+            panics: true,
+        }));
+        let write_waker = Waker::from(Arc::new(TestWake {
+            wakes: Arc::clone(&writes),
+            panics: false,
+        }));
+        let mut read_cx = Context::from_waker(&read_waker);
+        let mut write_cx = Context::from_waker(&write_waker);
+        let mut read = async_lattice_core::pin!(registered.ready(Interest::Read));
+        let mut write = async_lattice_core::pin!(registered.ready(Interest::Write));
+        assert!(read.as_mut().poll(&mut read_cx).is_pending());
+        assert!(write.as_mut().poll(&mut write_cx).is_pending());
+
+        // Supply a combined readiness event without depending on OS coalescing.
+        reactor.0.dispatch(token, READ | WRITE);
+        assert_eq!(reads.load(Ordering::SeqCst), 1);
+        assert_eq!(writes.load(Ordering::SeqCst), 1);
+        assert!(matches!(
+            read.as_mut().poll(&mut read_cx),
+            Poll::Ready(Ok(()))
+        ));
+        assert!(matches!(
+            write.as_mut().poll(&mut write_cx),
+            Poll::Ready(Ok(()))
+        ));
+        reactor.0.dispatch(token, READ | WRITE);
+        assert_eq!(reads.load(Ordering::SeqCst), 1);
+        assert_eq!(writes.load(Ordering::SeqCst), 1);
     }
 }
