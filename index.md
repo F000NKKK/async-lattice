@@ -1,15 +1,15 @@
 # Async Lattice project index
 
 Portable async primitives and explicitly driven native readiness for Lattice.
-The core and platform crates are dependency-free. Native backends are opt-in
+Core depends only on Materia Core; Platform is dependency-free. Native backends are opt-in
 at the facade; no runtime is started implicitly. Edition 2024, MSRV 1.100.
 Development line 0.1.0; see [CHANGELOG.md](CHANGELOG.md) for release history.
 
 ## Workspace map
 
-| Crate | Responsibility | Internal normal dependencies |
+| Crate | Responsibility | Normal dependencies |
 | --- | --- | --- |
-| async-lattice-core | Executor, scheduler, I/O, timers, queues and synchronization primitives | None |
+| async-lattice-core | Executor, scheduler, I/O, timers, queues and synchronization primitives | mem-materia-core |
 | async-lattice-platform | Readiness provider contracts | None |
 | async-lattice-backend-native | Shared native reactor, runtime, waiter and timer machinery | core, platform |
 | async-lattice-backend-linux | epoll/eventfd provider | backend-native (Linux) |
@@ -35,8 +35,8 @@ selectors, and `test-support` forwards to the core test helpers.
 ## Ecosystem boundaries
 
 Async owns scheduling, readiness, cancellation and I/O contracts. Materia
-owns generic memory ownership and allocation primitives; existing Async buffer
-contracts remain compatible until their migration is explicitly designed.
+owns generic memory ownership and allocation primitives; Async buffer names
+are direct re-exports of Materia types.
 Protocol codecs, OS network configuration and SDK composition live in their
 respective Lattice repositories. They may consume Async; Async must not
 depend on them.
@@ -61,4 +61,4 @@ cargo tree -e normal -p async-lattice-core --features test-support
 ```
 
 See the CI workflow for packaging and per-platform verification. The
-zero-dependency assertion concerns the core, not the entire workspace.
+core dependency assertion permits only the canonical Materia package.

@@ -40,9 +40,9 @@ Lattice inverts that: libraries accept a `BackgroundExecutor` adapter, and
 the application supplies one for whatever runtime it already uses — Tokio,
 `async-io`, `futures::executor`, or a custom one.
 
-The core crate itself has **zero dependencies** and never spawns a thread,
-task, or reactor. The public facade optionally exposes native readiness. It compiles with
-`std` alone and works on every platform the family supports.
+The core crate depends only on **Mem Materia Core** for memory ownership and
+never spawns a thread, task, or reactor. The public facade optionally exposes
+native readiness.
 
 The native backends provide epoll/eventfd on Linux, kqueue/EVFILT_USER on
 macOS and Winsock WSAPoll on Windows, explicitly driven by the application. No
@@ -74,8 +74,8 @@ pool is provided. A Windows IOCP completion backend remains a future extension.
 - **🚫 No runtime chosen for you**: no public item names a scheduler crate;
   timers are supplied by the application, either via `BackgroundExecutor::sleep`
   or directly.
-- **🧱 Zero external dependencies in the core**: CI verifies that the core
-  has no normal dependencies. The native backend is separately opt-in.
+- **🧱 Canonical memory in the core**: CI permits only Materia Core as a normal
+  dependency. The native backend is separately opt-in.
 - **⚖️ Fair by construction**: the semaphore grants permits in FIFO order;
   a caller arriving while others wait can never overtake the queue.
 - **🛡️ Reviewed concurrency**: waker registration, release/cancel/close

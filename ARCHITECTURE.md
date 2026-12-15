@@ -6,7 +6,7 @@
 
 Modelled on Net Lattice, with core and platform as independent foundations:
 
-- async-lattice-core: dependency-free portable primitives, I/O and executor contracts.
+- async-lattice-core: portable primitives, I/O and executor contracts; depends only on Materia Core.
 - async-lattice-platform: dependency-free readiness provider traits.
 - async-lattice-backend-native: shared runtime/reactor implementation over core and platform.
 - async-lattice-backend-linux, -darwin, -windows: OS-specific entry points into the native backend.
@@ -18,9 +18,8 @@ Backend splits reflect actual provider and dependency boundaries, not one crate
 per primitive.
 
 Generic memory ownership belongs to Mem Materia; scheduling, readiness and
-I/O contracts belong to Async Lattice. The existing owned-buffer adapter
-described below remains a compatibility contract until migration is designed
-and verified. Do not introduce parallel generic memory primitives.
+I/O contracts belong to Async Lattice. The I/O module directly re-exports Materia memory types under existing Async
+names. Do not introduce parallel generic memory primitives.
 
 Inspection of task, queue and buffer state borrows the owner wherever the
 invariants permit. Consuming traversal is reserved for actual task/lease
@@ -38,7 +37,7 @@ the existing one-poller rule, avoids shared readiness ownership, and gives
 actual parallel polls. It does not provide work stealing or blocking jobs.
 Startup rolls back partial workers on failure, and shutdown signals all
 workers before joining any of them. The caller-driven Runtime and the
-dependency-free core do not start a worker implicitly.
+portable core do not start a worker implicitly.
 
 ## Executable dependency boundaries
 
@@ -47,8 +46,8 @@ with the workspace MSRV. It checks Cargo metadata without resolving external
 dependencies: the seven workspace members, required normal and test-only
 edges, absence of build dependencies, internal package identity, target-specific
 backend and libc declarations, empty default features, and exact native and
-test-support forwarding. Core and platform remain dependency-free, including
-test dependencies. The existing resolved core-tree checks remain in CI.
+test-support forwarding. Core has exactly one normal dependency, Materia Core; Platform has none.
+Neither has dev/build dependencies. Resolved core-tree checks remain in CI.
 
 Run locally with Python 3 and Cargo:
 
@@ -91,7 +90,7 @@ cryptographic implementation already provides zero-copy I/O.
 - Storage owners (vectors, slab leases, or native receive allocations)
   move across asynchronous boundaries. Ownership retains the underlying
   storage until the last consumer or outstanding I/O has finished.
-- `async_lattice::io::OwnedBuffer<B>` is the initial dependency-free
+- `async_lattice::io::OwnedBuffer<B>` is a re-export of Materia's
   move-only range adapter. It accepts existing owners and narrows a view
   without copying. It is not a new allocator or a mandatory refcount.
 - Pure wire codecs continue accepting borrowed slices. They do not need
@@ -124,46 +123,12 @@ APIs as compatibility adapters until the new path is verified. Measure
 allocation counts, copied bytes, throughput and latency; pointer-identity
 and lease-release tests guard the unchanged-byte handoff.
 
-## Proposed canonical memory migration — not yet adopted
+## Canonical memory types
 
-Materia owns generic byte storage and range algorithms. The intended mapping
-is a direct re-export, not a second wrapper implementation:
-
-| Existing Async name | Materia Core name |
-| --- | --- |
-| OwnedBuffer | Buffer |
-| SharedBuffer | SharedBuffer |
-| BufferSegment | Segment |
-| SegmentedBuffer | BufferChain |
-| BufferCursor | Cursor |
-| BufferRangeError | RangeError |
-
-Before adoption, verify Materia's compatibility tests, including exact chunk
-counts, zero-length operations and owner recovery; compile actual downstream
-uses and evaluate changed type identity, auto traits, opaque iterator traits,
-Debug and Display text. Error messages and internal layout are not identical.
-Review any compatibility impact rather than silently relabeling it.
-
-The current Async core zero-dependency contract and package CI gate remain
-in force. The proposed exception is one canonical dependency on
-mem-materia-core, with no scheduler or platform dependency. An accepted
-architecture decision, verified package availability/publication order,
-updated declaration and resolved graph checks, and coordinated dependency
-revisions are required before changing the core manifest or re-exporting
-these types. Test the complete native feature matrix and downstream packages.
-Do not publish or remove existing implementations as part of this proposal.
-
-### Disposable migration compilation probe
-
-The separate [Materia migration workflow](.github/workflows/materia-probe.yml)
-checks out a fixed Materia revision and runs
-`scripts/probe_materia_migration.py` against a temporary copy of Async.
-It replaces the six memory definitions with direct re-exports, adds a path
-dependency only in the temporary manifest, retains all existing I/O tests
-(except six assertions/locals tied to the old private descriptor layout),
-and adds a type-identity and Send/Sync probe. It runs workspace check and
-all-feature tests on Linux at Rust 1.100, then Materia core tests. The
-production checkout is checked for modifications. No production dependency,
-lockfile, feature contract or release gate changes. This is not a registry
-packaging or downstream compatibility test; macOS/Windows and coordinated
-publication are still separate gates.
+Async Core uses the pinned `mem-materia-core` dependency with defaults disabled.
+The six former Async definitions are removed; existing I/O names are direct
+re-exports, not wrappers. Core has no executor dependency. Platform remains
+independent. Verify the ordinary CI matrix and package availability before
+publishing; dependent repositories must coordinate Git revisions. The changed
+canonical type identity and error/Debug representations require downstream
+verification.
