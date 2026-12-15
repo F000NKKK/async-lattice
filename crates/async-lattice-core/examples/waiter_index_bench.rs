@@ -156,6 +156,30 @@ fn cold(width: usize, cancel: bool) {
     });
 }
 
+fn cold_register_only(width: usize) {
+    // Match the cold registry lifetime but exclude the caller's key array and
+    // destruction. Report time per filled registry, as in cold_fill.
+    let batches = (OPERATIONS / width).max(1);
+    measure_prepared(
+        &format!("cold_register_only_{width}"),
+        batches,
+        || {
+            (0..batches)
+                .map(|_| WaiterRegistry::new())
+                .collect::<Vec<_>>()
+        },
+        |registries| {
+            for registry in registries {
+                for _ in 0..width {
+                    let mut key = None;
+                    assert!(registry.register(&mut key, Waker::noop().clone()).is_none());
+                }
+                black_box(registry);
+            }
+        },
+    );
+}
+
 fn first_cancel_reuse(width: usize) {
     // Bound the total number of prefilled slots while keeping enough
     // independent registries to amortize the clock read.
@@ -264,6 +288,7 @@ fn main() {
             dense(width, true);
             cold(width, false);
             cold(width, true);
+            cold_register_only(width);
             first_cancel_reuse(width);
             sparse(width);
             if width <= 16384 {
