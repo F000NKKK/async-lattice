@@ -296,3 +296,14 @@ decision, not a preferred spelling of a loop.
 
 Repository-specific rules remain applicable; reconcile conflicts explicitly
 rather than silently overriding established contracts.
+
+### Domain-local capability providers
+
+Platform declares only capabilities relevant to its domain. Native adapters
+map overlapping observations from lower layers by named flags, and detect
+only additional capabilities they actually need. Materia owns its memory
+and bitmap instruction observations; Async inherits the relevant subset.
+SDK alone aggregates enabled providers and re-exports domain types. No
+shared hardware crate, reverse dependencies, raw bit casts or unrelated
+capabilities in intermediate libraries. A synthetic report is not evidence
+for executing unsafe code. Hardware dispatch must have a measured policy.

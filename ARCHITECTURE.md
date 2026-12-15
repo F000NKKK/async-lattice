@@ -135,3 +135,17 @@ independent. Verify the ordinary CI matrix and package availability before
 publishing; dependent repositories must coordinate Git revisions. The changed
 canonical type identity and error/Debug representations require downstream
 verification.
+
+## Domain-local capability providers
+
+Async Platform defines only runtime and bitmap-kernel capabilities. The
+native adapter inherits BMI1, BMI2 and POPCNT by named mapping from the
+cached Materia provider; it does not probe CPU instructions independently.
+A successfully constructed Reactor reports its actual epoll, kqueue or
+WSAPoll backend. RuntimeHandle delegates to its reactor. No AVX, crypto
+or unrelated memory flags are imported. These flags describe available
+capabilities, not a claim that every optimized kernel is implemented.
+Core retains only its canonical Materia Core edge; Platform has no
+external dependencies. Only the native backend adds the pinned Materia
+native provider with runtime-dispatch enabled. Both Materia crates use
+the identical revision. SDK is the sole composition root for all domains.

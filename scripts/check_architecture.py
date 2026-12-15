@@ -12,6 +12,7 @@ FACADE = "async-lattice"
 CORE = FACADE + "-core"
 PLATFORM = FACADE + "-platform"
 MATERIA = "mem-materia-core"
+MATERIA_NATIVE = "mem-materia-backend-native"
 NATIVE = FACADE + "-backend-native"
 BACKENDS = {
     "linux": FACADE + "-backend-linux",
@@ -33,7 +34,7 @@ POLICY = {
     CORE: {edge(MATERIA)},
     PLATFORM: set(),
     NATIVE: {
-        edge(CORE), edge(PLATFORM),
+        edge(CORE), edge(PLATFORM), edge(MATERIA_NATIVE),
         edge("libc", 'cfg(any(target_os = "linux", target_os = "macos"))'),
     },
     FACADE: {
@@ -88,12 +89,13 @@ def violations(metadata):
                     actual = dep.get("path")
                     if actual is None or Path(actual).resolve() != expected.resolve():
                         errors.append(f"{name}: {other} must refer to its workspace member")
-            if other == MATERIA:
+            if other in (MATERIA, MATERIA_NATIVE):
                 if dep.get("uses_default_features") or dep.get("path") is not None:
                     errors.append(f"{name}: Materia must use its canonical dependency without defaults")
                 if not (dep.get("source") or "").startswith("git+https://github.com/F000NKKK/mem-materia?rev="):
                     errors.append(f"{name}: Materia must use its pinned Git source")
-            if dep["features"]:
+            expected_features = {"runtime-dispatch"} if other == MATERIA_NATIVE else set()
+            if set(dep["features"]) != expected_features:
                 errors.append(f"{name}: unexpected feature requests on {other}")
         for key in sorted(POLICY[name] - seen, key=repr):
             errors.append(f"{name}: required dependency declaration missing: {key!r}")
@@ -104,6 +106,13 @@ def violations(metadata):
         for feature in sorted(actual.keys() | expected.keys()):
             if actual.get(feature) != expected.get(feature):
                 errors.append(f"{name}: feature {feature!r} differs from policy")
+    materia_sources = {
+        dep.get("source") for package in packages
+        for dep in package.get("dependencies", [])
+        if dep["name"] in (MATERIA, MATERIA_NATIVE)
+    }
+    if len(materia_sources) != 1:
+        errors.append("Materia core and native must share one canonical Git revision")
     return errors
 
 
@@ -114,10 +123,11 @@ def fixture():
             "manifest_path": str(ROOT / "crates" / name / "Cargo.toml"),
             "dependencies": [
                 {"name": dep, "kind": None if kind == "normal" else kind,
-                 "optional": opt, "target": cfg, "features": [],
+                 "optional": opt, "target": cfg,
+                 "features": ["runtime-dispatch"] if dep == MATERIA_NATIVE else [],
                  "path": str(ROOT / "crates" / dep) if dep in POLICY else None,
-                 "uses_default_features": dep != MATERIA,
-                 "source": "git+https://github.com/F000NKKK/mem-materia?rev=1871960c5238944a2a28a46198cf4cb0ad631530" if dep == MATERIA else None}
+                 "uses_default_features": dep not in (MATERIA, MATERIA_NATIVE),
+                 "source": "git+https://github.com/F000NKKK/mem-materia?rev=afd9cb912ea9a5f1d6c8e6f408233b725e1a8b57" if dep in (MATERIA, MATERIA_NATIVE) else None}
                 for dep, kind, cfg, opt in sorted(edges, key=repr)
             ],
             "features": {key: sorted(value)
@@ -161,6 +171,20 @@ class BoundaryTests(unittest.TestCase):
             "name": NATIVE, "kind": None, "optional": False, "target": None,
             "features": [],
         })
+        self.assertTrue(any("forbidden" in e for e in violations(self.data)))
+
+    def test_materia_native_feature_required(self):
+        self.dependency(NATIVE, MATERIA_NATIVE)["features"] = []
+        self.assertTrue(any("feature requests" in e for e in violations(self.data)))
+
+    def test_materia_revision_mismatch(self):
+        self.dependency(NATIVE, MATERIA_NATIVE)["source"] = (
+            "git+https://github.com/F000NKKK/mem-materia?rev=wrong")
+        self.assertTrue(any("one canonical Git revision" in e for e in violations(self.data)))
+
+    def test_materia_native_not_in_platform(self):
+        self.package(PLATFORM)["dependencies"].append(
+            self.dependency(NATIVE, MATERIA_NATIVE).copy())
         self.assertTrue(any("forbidden" in e for e in violations(self.data)))
 
     def test_native_libc_is_target_specific(self):
