@@ -135,3 +135,15 @@ independent. Verify the ordinary CI matrix and package availability before
 publishing; dependent repositories must coordinate Git revisions. The changed
 canonical type identity and error/Debug representations require downstream
 verification.
+
+## Runtime stabilization candidate
+
+The integrated scheduler keeps the current main branch's borrowed driver
+wake and panic-isolated task destruction, while coalescing concurrent
+wakes with an AcqRel per-task flag. Work ownership moves without caching
+Wakers. The scalar path handles up to three ready IDs; at least four use
+a bounded stack batch of up to sixteen, restoring Pending owners together.
+The waiter registry uses an inline first free word and an index of nonempty
+spill words. Its generation, caller lock and notification ownership remain
+unchanged. These candidates are validated together against the current main
+revision, with no change to public types, dependencies or native backends.

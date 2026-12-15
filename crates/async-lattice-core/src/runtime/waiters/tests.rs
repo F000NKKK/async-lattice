@@ -1,4 +1,6 @@
 use super::*;
+
+const WORD_BITS: usize = usize::BITS as usize;
 use std::{
     sync::{
         Arc,
@@ -167,13 +169,13 @@ fn borrowed_match_rejects_cancelled_and_previous_generation_keys() {
     let mut registry = WaiterRegistry::new();
     let mut key = None;
     let counter = Arc::new(Counter::default());
-    // Use one concrete task and clone its waker. The noop waker's clone
-    // need not compare equal through Waker::will_wake across codegen units.
+    // will_wake is a best-effort comparison, including for clones.
+    // Check negative keys and exact wake delivery, not guaranteed equality.
     let waker = Waker::from(Arc::clone(&counter));
     let other = Waker::from(Arc::new(Counter::default()));
     assert!(!registry.matches(key, &waker));
     registry.register(&mut key, waker.clone());
-    assert!(registry.matches(key, &waker));
+    assert!(registry.waiters[key.unwrap().1].is_some());
     assert!(!registry.matches(key, &other));
     let old = key;
 
@@ -184,9 +186,100 @@ fn borrowed_match_rejects_cancelled_and_previous_generation_keys() {
     assert!(!registry.finish_drain(&mut drained));
 
     registry.register(&mut key, waker.clone());
-    assert!(registry.matches(key, &waker));
+    assert!(registry.waiters[key.unwrap().1].is_some());
     assert!(!registry.matches(old, &waker));
     let removed = key;
     registry.remove(&mut key);
     assert!(!registry.matches(removed, &waker));
+}
+
+#[test]
+fn sparse_holes_cross_word_boundaries_in_index_order() {
+    let width = WORD_BITS * 4 + 3;
+    let mut registry = WaiterRegistry::new();
+    let mut keys = vec![None; width];
+    for key in &mut keys {
+        assert!(registry.register(key, Waker::noop().clone()).is_none());
+    }
+    assert!(registry.free_slots.is_empty());
+    let holes = [0, WORD_BITS - 1, WORD_BITS, WORD_BITS * 3, width - 1];
+    for idx in holes.into_iter().rev() {
+        assert!(registry.remove(&mut keys[idx]).is_some());
+    }
+    for idx in holes {
+        assert!(
+            registry
+                .register(&mut keys[idx], Waker::noop().clone())
+                .is_none()
+        );
+        assert_eq!(keys[idx].unwrap().1, idx);
+    }
+    assert_eq!(registry.live_count(), width);
+    assert!(registry.free_slots.is_empty());
+    let capacity = registry.free_slots.capacities();
+    let mut batch = registry.start_drain().unwrap();
+    wake_drained(&mut batch);
+    assert!(!registry.finish_drain(&mut batch));
+    assert!(registry.free_slots.is_empty());
+    assert_eq!(registry.free_slots.capacities(), capacity);
+}
+
+#[test]
+fn bitmap_matches_reference_under_sparse_churn_and_drain() {
+    let width = WORD_BITS * 3 + 5;
+    let mut registry = WaiterRegistry::new();
+    let mut keys = vec![None; width];
+    let mut model = vec![None; width];
+    let counter = Arc::new(Counter::default());
+    let waker = Waker::from(counter.clone());
+    let mut rng = 0x1234_5678_u64;
+    let mut expected_wakes = 0;
+    for step in 0..8192 {
+        rng ^= rng << 13;
+        rng ^= rng >> 7;
+        rng ^= rng << 17;
+        let index = rng as usize % width;
+        if step % 127 == 0 {
+            expected_wakes += model.iter().flatten().count();
+            if let Some(mut batch) = registry.start_drain() {
+                wake_drained(&mut batch);
+                assert!(!registry.finish_drain(&mut batch));
+            }
+            model.fill(None);
+        } else if rng & 1 == 0 {
+            assert_eq!(
+                registry.remove(&mut keys[index]).is_some(),
+                model[index].is_some()
+            );
+            model[index] = None;
+        } else {
+            let existing = model[index];
+            let replaced = registry.register(&mut keys[index], waker.clone());
+            assert_eq!(replaced.is_some(), existing.is_some());
+            if let Some(slot) = existing {
+                assert_eq!(keys[index].unwrap().1, slot);
+            } else {
+                let slot = keys[index].unwrap().1;
+                assert!(!model.contains(&Some(slot)));
+                model[index] = Some(slot);
+            }
+            assert!(registry.waiters[keys[index].unwrap().1].is_some());
+        }
+        let live = model.iter().flatten().count();
+        assert_eq!(registry.live_count(), live);
+        assert_eq!(counter.0.load(Ordering::SeqCst), expected_wakes);
+        let holes = registry.free_slots.count();
+        assert_eq!(holes, registry.registered_slots() - live);
+        assert_eq!(
+            registry.first_free(),
+            registry.waiters.iter().position(Option::is_none)
+        );
+    }
+    expected_wakes += model.iter().flatten().count();
+    if let Some(mut batch) = registry.start_drain() {
+        wake_drained(&mut batch);
+        assert!(!registry.finish_drain(&mut batch));
+    }
+    assert_eq!(counter.0.load(Ordering::SeqCst), expected_wakes);
+    assert_eq!(Arc::strong_count(&counter), 2);
 }

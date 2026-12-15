@@ -8,6 +8,10 @@ use std::{mem, task::Waker};
 
 use super::waker::wake_guarded;
 
+#[path = "waiters/free_slots.rs"]
+mod free_slots;
+use free_slots::FreeSlots;
+
 /// Generation and slot of a registered waiter. Each logical waiter owns
 /// its key exclusively; do not copy it into another waiter's state.
 pub type WaiterKey = (u64, usize);
@@ -19,8 +23,11 @@ pub struct WaiterRegistry {
     waiters: Vec<Option<Waker>>,
     spare: Vec<Option<Waker>>,
     live: usize,
+    // Inline first word and a summary of nonempty spill words.
+    // Storage is retained across epochs; zero bits never own a waker.
+    free_slots: FreeSlots,
     // Every slot before this cursor is occupied. Dense registrations append
-    // without scanning existing waiters, and cancellation moves it back.
+    // without scanning the bitmap, and cancellation moves it back.
     next_free: usize,
     epoch: u64,
     draining: bool,
@@ -28,6 +35,30 @@ pub struct WaiterRegistry {
 }
 
 impl WaiterRegistry {
+    #[inline]
+    fn mark_free(&mut self, idx: usize) {
+        self.free_slots.insert(idx);
+        self.next_free = self.next_free.min(idx);
+    }
+
+    #[inline]
+    fn mark_occupied(&mut self, idx: usize) {
+        self.free_slots.remove(idx);
+    }
+
+    #[inline]
+    fn first_free(&self) -> Option<usize> {
+        if self.live == self.waiters.len() {
+            return None;
+        }
+        self.free_slots.first(self.next_free)
+    }
+
+    fn reset_free(&mut self) {
+        self.free_slots.clear();
+        self.next_free = 0;
+    }
+
     /// Creates an empty registry without allocating either buffer.
     pub fn new() -> Self {
         Self::default()
@@ -60,18 +91,17 @@ impl WaiterRegistry {
                 Some(old) => Some(mem::replace(old, waker)),
                 None => {
                     *slot = Some(waker);
+                    self.mark_occupied(idx);
                     self.live += 1;
                     None
                 }
             };
         }
-        let idx = match self.waiters[self.next_free..]
-            .iter()
-            .position(Option::is_none)
-        {
-            Some(offset) => {
-                let idx = self.next_free + offset;
+        let idx = match self.first_free() {
+            Some(idx) => {
+                debug_assert!(self.waiters[idx].is_none());
                 self.waiters[idx] = Some(waker);
+                self.mark_occupied(idx);
                 idx
             }
             None => {
@@ -95,7 +125,7 @@ impl WaiterRegistry {
         let waker = self.waiters.get_mut(idx)?.take();
         if waker.is_some() {
             self.live -= 1;
-            self.next_free = self.next_free.min(idx);
+            self.mark_free(idx);
         }
         waker
     }
@@ -108,7 +138,7 @@ impl WaiterRegistry {
         if self.live == 0 {
             if !self.waiters.is_empty() {
                 self.waiters.clear();
-                self.next_free = 0;
+                self.reset_free();
                 self.epoch = self.epoch.wrapping_add(1);
             }
             return None;
@@ -121,7 +151,7 @@ impl WaiterRegistry {
         let drained = mem::replace(&mut self.waiters, spare);
         self.epoch = self.epoch.wrapping_add(1);
         self.live = 0;
-        self.next_free = 0;
+        self.reset_free();
         self.draining = true;
         Some(drained)
     }
@@ -138,7 +168,7 @@ impl WaiterRegistry {
             mem::swap(&mut self.waiters, drained);
             self.epoch = self.epoch.wrapping_add(1);
             self.live = 0;
-            self.next_free = 0;
+            self.reset_free();
             return true;
         }
         self.redrain = false;
@@ -156,7 +186,7 @@ impl WaiterRegistry {
         (self.live > 0).then(|| {
             self.epoch = self.epoch.wrapping_add(1);
             self.live = 0;
-            self.next_free = 0;
+            self.reset_free();
             mem::take(&mut self.waiters)
         })
     }

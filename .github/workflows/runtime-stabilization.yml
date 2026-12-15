@@ -1,0 +1,75 @@
+name: Runtime stabilization paired benchmark
+on:
+  push:
+    branches: [integration/runtime-stabilization]
+permissions:
+  contents: read
+env:
+  CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test -p async-lattice-core --all-features runtime::scheduler::tests
+      - run: cargo test -p async-lattice-core --all-features runtime::waiters
+      - name: Build identical workloads on current main and integrated revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p bench-results "$RUNNER_TEMP/runtime-bin"
+          { git rev-parse HEAD; rustc -Vv; lscpu; } > bench-results/environment.txt
+          git worktree add --detach "$RUNNER_TEMP/runtime-base" c3a3438cb859dba8a107cbd1ba4b4fb11a1ea5fa
+          for example in scheduler_owner_bench waiter_index_bench; do
+            cp crates/async-lattice-core/examples/$example.rs "$RUNNER_TEMP/runtime-base/crates/async-lattice-core/examples/"
+            (cd "$RUNNER_TEMP/runtime-base" && cargo build --release -p async-lattice-core --example "$example")
+            cp "$RUNNER_TEMP/runtime-base/target/release/examples/$example" "$RUNNER_TEMP/runtime-bin/$example-base"
+            cargo build --release -p async-lattice-core --example "$example"
+            cp "target/release/examples/$example" "$RUNNER_TEMP/runtime-bin/$example-integrated"
+          done
+      - name: Seven rotated runs and allocation diagnostics
+        shell: bash
+        run: |
+          set -euo pipefail
+          variants=(base integrated)
+          for example in scheduler_owner_bench waiter_index_bench; do
+            for i in {0..6}; do
+              for ((j=0; j<2; j++)); do
+                variant=${variants[$(((i+j)%2))]}
+                "$RUNNER_TEMP/runtime-bin/$example-$variant" > "bench-results/$example-$variant-$i.csv"
+              done
+            done
+          done
+          python3 - <<'PY'
+          import csv
+          import statistics
+          from pathlib import Path
+          folder = Path('bench-results')
+          for example in ('scheduler_owner_bench', 'waiter_index_bench'):
+              data = {}
+              for variant in ('base', 'integrated'):
+                  for i in range(7):
+                      with (folder / f'{example}-{variant}-{i}.csv').open() as source:
+                          for row in csv.DictReader(source):
+                              data.setdefault((variant, row['case']), []).append(row)
+              with (folder / f'{example}-summary.csv').open('w') as output:
+                  writer = csv.writer(output)
+                  writer.writerow(['case','base_ns','integrated_ns','speedup','base_alloc','integrated_alloc','base_bytes','integrated_bytes'])
+                  for case in sorted({key[1] for key in data}):
+                      rows = [data[variant, case] for variant in ('base', 'integrated')]
+                      assert all(len(samples) == 7 for samples in rows)
+                      a,b = [statistics.median(float(row['median_ns_per_op']) for row in samples) for samples in rows]
+                      counters = [max(int(row[key]) for row in samples) for key in ('alloc_calls','requested_bytes') for samples in rows]
+                      writer.writerow([case,f'{a:.3f}',f'{b:.3f}',f'{a/b:.3f}',*counters])
+              print(example)
+              print((folder / f'{example}-summary.csv').read_text())
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runtime-stabilization
+          path: bench-results/
