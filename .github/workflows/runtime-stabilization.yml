@@ -23,8 +23,8 @@ jobs:
         with:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test -p async-lattice-core --all-features runtime::scheduler
-      - run: cargo test -p async-lattice-core --all-features runtime::waiters
+      - run: cargo test --locked -p async-lattice-core --all-features runtime::scheduler
+      - run: cargo test --locked -p async-lattice-core --all-features runtime::waiters
       - name: Build identical workloads on original, pinned reference and candidate revisions
         shell: bash
         run: |
@@ -46,12 +46,12 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/runtime-stable" "$stable"
           for example in scheduler_owner_bench waiter_index_bench; do
             cp crates/async-lattice-core/examples/$example.rs "$RUNNER_TEMP/runtime-base/crates/async-lattice-core/examples/"
-            (cd "$RUNNER_TEMP/runtime-base" && cargo build --release -p async-lattice-core --example "$example")
+            (cd "$RUNNER_TEMP/runtime-base" && cargo build --locked --release -p async-lattice-core --example "$example")
             cp "$RUNNER_TEMP/runtime-base/target/release/examples/$example" "$RUNNER_TEMP/runtime-bin/$example-base"
             cp crates/async-lattice-core/examples/$example.rs "$RUNNER_TEMP/runtime-stable/crates/async-lattice-core/examples/"
-            (cd "$RUNNER_TEMP/runtime-stable" && cargo build --release -p async-lattice-core --example "$example")
+            (cd "$RUNNER_TEMP/runtime-stable" && cargo build --locked --release -p async-lattice-core --example "$example")
             cp "$RUNNER_TEMP/runtime-stable/target/release/examples/$example" "$RUNNER_TEMP/runtime-bin/$example-stable"
-            cargo build --release -p async-lattice-core --example "$example"
+            cargo build --locked --release -p async-lattice-core --example "$example"
             cp "target/release/examples/$example" "$RUNNER_TEMP/runtime-bin/$example-integrated"
           done
       - name: Seven rotated runs and allocation diagnostics

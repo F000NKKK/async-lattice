@@ -138,16 +138,19 @@ fn dense(width: usize, cancel: bool) {
     });
 }
 
-fn cold(width: usize) {
+fn cold(width: usize, cancel: bool) {
     let rounds = (OPERATIONS / width).max(1);
-    measure(&format!("cold_cancel_{width}"), rounds, || {
+    let name = if cancel { "cold_cancel" } else { "cold_fill" };
+    measure(&format!("{name}_{width}"), rounds, || {
         for _ in 0..rounds {
             let mut registry = WaiterRegistry::new();
             let mut keys = vec![None; width];
             for key in &mut keys {
                 assert!(registry.register(key, Waker::noop().clone()).is_none());
             }
-            assert!(registry.remove(&mut keys[width - 1]).is_some());
+            if cancel {
+                assert!(registry.remove(&mut keys[width - 1]).is_some());
+            }
             black_box(registry);
         }
     });
@@ -167,7 +170,11 @@ fn first_cancel_reuse(width: usize) {
                     let mut last = None;
                     for _ in 0..width {
                         last = None;
-                        assert!(registry.register(&mut last, Waker::noop().clone()).is_none());
+                        assert!(
+                            registry
+                                .register(&mut last, Waker::noop().clone())
+                                .is_none()
+                        );
                     }
                     (registry, last)
                 })
@@ -255,7 +262,8 @@ fn main() {
         dense(width, false);
         if width > 1 {
             dense(width, true);
-            cold(width);
+            cold(width, false);
+            cold(width, true);
             first_cancel_reuse(width);
             sparse(width);
             if width <= 16384 {
