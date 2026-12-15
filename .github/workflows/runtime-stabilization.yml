@@ -31,7 +31,7 @@ jobs:
           set -euo pipefail
           mkdir -p bench-results "$RUNNER_TEMP/runtime-bin"
           base=c3a3438cb859dba8a107cbd1ba4b4fb11a1ea5fa
-          stable=2d9720d12eaae1cc3a2da0974068e0196cdbd7bb
+          stable=6fc229988c20994fcbafcbea0c8905baf14991d0
           cpu=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
           echo "BENCH_CPU=$cpu" >> "$GITHUB_ENV"
           {
