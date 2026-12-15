@@ -160,3 +160,6 @@ specialized Async kernel. Core and native Materia use one pinned Git source;
 Core still depends only on Materia Core. SDK alone composes all domains.
 The runtime integration test retains owned Slab leases across Pending,
 then verifies completion and shutdown reclaim the same bounded capacity.
+A separate worker test splits one pool lease into shared immutable ranges,
+cancels one owning task, and checks that the other keeps the slot reserved
+until its own completion. Both views keep their original byte addresses.
