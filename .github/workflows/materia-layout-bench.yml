@@ -1,0 +1,98 @@
+name: Materia layout benchmark
+on:
+  push:
+    branches: [bench/materia-compact-chain]
+permissions:
+  contents: read
+env:
+  CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.0'
+      - name: Build identical benchmark against three revisions
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p bench-results "$RUNNER_TEMP/materia-bench-bin"
+          { git rev-parse HEAD; rustc -Vv; uname -a; lscpu; } > bench-results/environment.txt
+          cp Cargo.toml "$RUNNER_TEMP/materia-bench-manifest.toml"
+          variants=(baseline fast_path compact)
+          revisions=(1871960c5238944a2a28a46198cf4cb0ad631530 ffc6296f3691387fc8ed30014b0c3f6889a6af55 2e4e8bca468b3cb5278192a4cd863ffde44a21d6)
+          for i in 0 1 2; do
+            variant="${variants[$i]}"
+            revision="${revisions[$i]}"
+            python3 - "$revision" <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+          original = (Path(os.environ['RUNNER_TEMP']) / 'materia-bench-manifest.toml').read_text()
+          pin = '2e4e8bca468b3cb5278192a4cd863ffde44a21d6'
+          assert original.count(pin) == 1
+          Path('Cargo.toml').write_text(original.replace(pin, sys.argv[1]))
+          PY
+            printf '%s %s\n' "$variant" "$revision" >> bench-results/revisions.txt
+            cargo build --release -p async-lattice-core --example runtime_bench
+            cp target/release/examples/runtime_bench "$RUNNER_TEMP/materia-bench-bin/$variant"
+          done
+          cp "$RUNNER_TEMP/materia-bench-manifest.toml" Cargo.toml
+      - name: Seven interleaved release runs per revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          variants=(baseline fast_path compact)
+          for round in {1..7}; do
+            for offset in 0 1 2; do
+              index=$(( (round - 1 + offset) % 3 ))
+              variant="${variants[$index]}"
+              "$RUNNER_TEMP/materia-bench-bin/$variant" > "bench-results/$variant-$round.csv" 2> "bench-results/$variant-$round.log"
+            done
+          done
+      - name: Summarize timing and allocation counts
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import csv
+          import statistics
+          from pathlib import Path
+          variants = ('baseline', 'fast_path', 'compact')
+          results = {}
+          directory = Path('bench-results')
+          for variant in variants:
+              runs = []
+              for number in range(1, 8):
+                  with (directory / f'{variant}-{number}.csv').open() as source:
+                      rows = list(csv.DictReader(source))
+                      cases = {row['case']: row for row in rows}
+                      assert len(cases) == len(rows) and cases
+                      runs.append(cases)
+              results[variant] = runs
+          names = results['baseline'][0].keys()
+          for runs in results.values():
+              assert all(run.keys() == names for run in runs)
+          with (directory / 'summary.csv').open('w') as output:
+              writer = csv.writer(output)
+              writer.writerow(['case', 'baseline_ns', 'fast_path_ns', 'compact_ns',
+                               'fast_path_speedup', 'compact_speedup',
+                               'baseline_allocs_max', 'fast_path_allocs_max', 'compact_allocs_max'])
+              for name in names:
+                  times = [statistics.median(float(run[name]['median_ns_per_op'])
+                                             for run in results[variant])
+                           for variant in variants]
+                  allocations = [max(int(run[name]['alloc_calls']) for run in results[variant])
+                                 for variant in variants]
+                  writer.writerow([name, *(f'{value:.3f}' for value in times),
+                                   f'{times[0] / times[1]:.3f}', f'{times[0] / times[2]:.3f}',
+                                   *allocations])
+          print((directory / 'summary.csv').read_text())
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: materia-layout-benchmark
+          path: bench-results/
