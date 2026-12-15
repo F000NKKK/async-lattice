@@ -108,6 +108,11 @@ pub(crate) fn wake_guarded(waker: Waker) {
     isolate(move || waker.wake());
 }
 
+/// Notifies a borrowed waker without cloning it or propagating its panic.
+pub(crate) fn wake_ref_guarded(waker: &Waker) {
+    isolate(|| waker.wake_by_ref());
+}
+
 /// Drops a foreign waker without propagating its panic.
 pub(crate) fn drop_guarded(waker: Waker) {
     isolate(move || drop(waker));

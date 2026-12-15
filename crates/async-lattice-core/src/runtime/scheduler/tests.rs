@@ -55,6 +55,46 @@ fn self_wake_is_coalesced_and_fifo_budget_is_bounded() {
 }
 
 #[test]
+fn scheduler_notifies_the_driver_by_reference_on_an_empty_to_ready_transition() {
+    #[derive(Default)]
+    struct Driver {
+        owned: AtomicUsize,
+        borrowed: AtomicUsize,
+        owners_at_wake: AtomicUsize,
+    }
+
+    impl Wake for Driver {
+        fn wake(self: Arc<Self>) {
+            self.owned.fetch_add(1, Ordering::Relaxed);
+            self.wake_by_ref();
+        }
+
+        fn wake_by_ref(self: &Arc<Self>) {
+            self.borrowed.fetch_add(1, Ordering::Relaxed);
+            self.owners_at_wake
+                .store(Arc::strong_count(self), Ordering::Relaxed);
+        }
+    }
+
+    let driver = Arc::new(Driver::default());
+    let mut scheduler = Scheduler::new(Waker::from(Arc::clone(&driver)));
+    let spawner = scheduler.spawner();
+    let first = spawner.spawn_task(std::future::pending());
+    let next = spawner.spawn_task(std::future::pending());
+    assert_eq!(driver.borrowed.load(Ordering::Relaxed), 1);
+    assert_eq!(scheduler.run_ready(2), 2);
+    assert!(!scheduler.has_ready());
+
+    first.cancel();
+    next.cancel();
+    assert_eq!(driver.borrowed.load(Ordering::Relaxed), 2);
+    assert_eq!(driver.owned.load(Ordering::Relaxed), 0);
+    assert_eq!(driver.owners_at_wake.load(Ordering::Relaxed), 2);
+    assert_eq!(scheduler.run_ready(2), 2);
+    assert_eq!(scheduler.task_count(), 0);
+}
+
+#[test]
 fn shutdown_cancels_pending_and_rejects_new_tasks() {
     let mut scheduler = Scheduler::new(Waker::noop().clone());
     let spawner = scheduler.spawner();

@@ -16,7 +16,7 @@ use std::{
 
 use crate::executor::{BackgroundTask, BoxTask, TaskSpawner};
 
-use super::waker::{drop_panic_payload_guarded, wake_guarded};
+use super::waker::{drop_panic_payload_guarded, wake_ref_guarded};
 
 const ACTIVE: u8 = 0;
 const COMPLETED: u8 = 1;
@@ -103,7 +103,7 @@ impl Queue {
         state.ready.push_back(id);
         drop(state);
         if wake {
-            wake_guarded(self.driver.clone());
+            wake_ref_guarded(&self.driver);
         }
     }
 }
@@ -171,7 +171,7 @@ impl Spawner {
                 state.ready.push_back(id);
                 drop(state);
                 if wake {
-                    wake_guarded(queue.driver.clone());
+                    wake_ref_guarded(&queue.driver);
                 }
                 return TaskHandle(signal);
             }
