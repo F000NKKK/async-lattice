@@ -101,6 +101,8 @@ jobs:
       - uses: actions/checkout@v7
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
+      - name: Release automation regression
+        run: bash scripts/test_gh_release.sh
       - name: cargo package --list
         run: cargo package --list --workspace --allow-dirty
       - name: Verify foundation packages against published Materia

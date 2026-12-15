@@ -1,81 +1,71 @@
 #!/usr/bin/env bash
-# Deterministic regression coverage for gh_release.sh. The test uses a
-# disposable workspace and command stubs; it never calls crates.io, git
-# remotes, or GitHub.
-
+# Offline regression: real temporary Git repositories, stubbed registry and gh.
 set -euo pipefail
-
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-WORK_DIR="$(mktemp -d)"
-trap 'rm -rf "$WORK_DIR"' EXIT
-
-mkdir -p "$WORK_DIR/scripts" "$WORK_DIR/bin"
-cp "$SCRIPT_DIR/gh_release.sh" "$WORK_DIR/scripts/gh_release.sh"
-chmod +x "$WORK_DIR/scripts/gh_release.sh"
-
-for crate in async-lattice; do
-    mkdir -p "$WORK_DIR/crates/$crate"
-    printf '[package]\nname = "%s"\nversion = "1.2.3"\n' "$crate" \
-        > "$WORK_DIR/crates/$crate/Cargo.toml"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/repo/scripts" "$work/bin"
+cp "$SCRIPT_DIR/gh_release.sh" "$work/repo/scripts/"
+chmod +x "$work/repo/scripts/gh_release.sh"
+cd "$work/repo"
+git init -q -b main
+git config user.name Test
+git config user.email test@example.invalid
+git init -q --bare "$work/remote.git"
+git remote add origin "$work/remote.git"
+for crate in async-lattice async-lattice-core; do
+    mkdir -p "crates/$crate"
+    printf '[package]\nname = "%s"\nversion = "1.2.3"\n' "$crate" > "crates/$crate/Cargo.toml"
 done
+printf '## [1.2.3] - 2026-12-15\n\n- Release notes.\n' > CHANGELOG.md
+git add .
+git commit -qm initial
+git tag v.1.2.2
+git push -q origin main refs/tags/v.1.2.2
 
-cat > "$WORK_DIR/bin/curl" <<'EOF'
+cat > "$work/bin/curl" <<'EOF'
 #!/usr/bin/env bash
-printf '200'
-EOF
-
-cat > "$WORK_DIR/bin/git" <<'EOF'
-#!/usr/bin/env bash
-case "$1" in
-    rev-parse) exit 0 ;;
-    rev-list) printf '0123456789abcdef\n' ;;
-    tag|log) exit 0 ;;
-    *) exit 99 ;;
+case "${*: -1}" in
+    */async-lattice-core/*) printf '%s' "${CORE_HTTP:-200}" ;;
+    *) printf 200 ;;
 esac
 EOF
-
-cat > "$WORK_DIR/bin/gh" <<'EOF'
-#!/usr/bin/env bash
-# --dry-run must not invoke gh at all; command -v is handled by PATH lookup.
-exit 99
-EOF
-
-chmod +x "$WORK_DIR/bin/curl" "$WORK_DIR/bin/git" "$WORK_DIR/bin/gh"
-
-output="$(PATH="$WORK_DIR/bin:$PATH" "$WORK_DIR/scripts/gh_release.sh" --dry-run)"
-[[ "$output" == *"gh release edit async-lattice-v1.2.3 --latest"* ]] \
-    || { echo "missing facade Latest repair in dry-run output" >&2; exit 1; }
-[[ "$output" == *"gh release view async-lattice-v1.2.3 || gh release create async-lattice-v1.2.3 --verify-tag --latest=false"* ]] \
-    || { echo "missing facade-release recovery in dry-run output" >&2; exit 1; }
-
-GH_LOG="$WORK_DIR/gh.log"
-export GH_LOG
-cat > "$WORK_DIR/bin/gh" <<'EOF'
+cat > "$work/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$GH_LOG"
 case "$1 $2" in
-    "release view") exit 1 ;;
-    "release create"|"release edit") exit 0 ;;
+    "release view") [[ -f "$GH_STATE" ]] ;;
+    "release create") touch "$GH_STATE" ;;
+    "release edit") exit 0 ;;
     *) exit 99 ;;
 esac
 EOF
-chmod +x "$WORK_DIR/bin/gh"
+chmod +x "$work/bin/"*
+export PATH="$work/bin:$PATH" GH_LOG="$work/gh.log" GH_STATE="$work/gh.state"
 
-PATH="$WORK_DIR/bin:$PATH" "$WORK_DIR/scripts/gh_release.sh" >/dev/null
-grep -Fxq 'release view async-lattice-v1.2.3' "$GH_LOG" \
-    || { echo "missing facade release lookup" >&2; exit 1; }
-grep -Fq -- 'release create async-lattice-v1.2.3 --verify-tag --latest=false' "$GH_LOG" \
-    || { echo "missing facade release recovery" >&2; exit 1; }
-grep -Fxq 'release edit async-lattice-v1.2.3 --latest' "$GH_LOG" \
-    || { echo "missing facade Latest repair after recovery" >&2; exit 1; }
-view_line="$(grep -n -F -- 'release view async-lattice-v1.2.3' "$GH_LOG" | head -1 | cut -d: -f1)"
-create_line="$(grep -n -F -- 'release create async-lattice-v1.2.3 --verify-tag --latest=false' "$GH_LOG" | head -1 | cut -d: -f1)"
-edit_line="$(grep -n -F -- 'release edit async-lattice-v1.2.3 --latest' "$GH_LOG" | head -1 | cut -d: -f1)"
-[[ "$view_line" -lt "$create_line" && "$create_line" -lt "$edit_line" ]] \
-    || { echo "facade release recovery must run view → create → Latest" >&2; exit 1; }
-
-create_block="$(sed -n '/gh release create "$tag"/,+3p' "$SCRIPT_DIR/gh_release.sh")"
-[[ "$create_block" == *"--latest=false"* ]] \
-    || { echo "new releases must opt out of GitHub automatic Latest selection" >&2; exit 1; }
-
-echo "gh_release.sh dry-run Latest regression: PASS"
+output="$(scripts/gh_release.sh --dry-run)"
+[[ "$output" == *"Would tag HEAD as v.1.2.3"* ]]
+[[ ! -e "$GH_LOG" ]]
+if git rev-parse --verify --quiet refs/tags/v.1.2.3; then
+    echo "unexpected release tag" >&2
+    exit 1
+fi
+if CORE_HTTP=404 scripts/gh_release.sh; then
+    echo "partial publication must fail" >&2
+    exit 1
+fi
+if git rev-parse --verify --quiet refs/tags/v.1.2.3; then
+    echo "unexpected release tag" >&2
+    exit 1
+fi
+git tag -a v.1.2.3 -m "Local tag from a previous interrupted run"
+scripts/gh_release.sh
+[[ "$(git rev-list -n1 v.1.2.3)" == "$(git rev-parse HEAD)" ]]
+git --git-dir="$work/remote.git" rev-parse --verify refs/tags/v.1.2.3 >/dev/null
+grep -Fq 'release create v.1.2.3 --verify-tag --latest' "$GH_LOG"
+grep -Fq 'Release notes.' "$GH_LOG"
+scripts/gh_release.sh
+grep -Fxq 'release edit v.1.2.3 --latest' "$GH_LOG"
+[[ "$(grep -c '^release create ' "$GH_LOG")" == 1 ]]
+[[ "$(git tag -l | sort)" == $'v.1.2.2\nv.1.2.3' ]]
+echo "workspace release tag regression: PASS"
