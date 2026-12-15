@@ -1,17 +1,32 @@
 //! Recyclable two-level free-slot index. The first machine word is inline.
 
 const BITS: usize = usize::BITS as usize;
+const GROUP: usize = BITS + 1;
 
 #[derive(Default)]
 pub(super) struct FreeSlots {
     first: usize,
-    // Spill word i describes slots (i + 1) * BITS .. (i + 2) * BITS.
-    words: Vec<usize>,
-    // Bit i is set exactly when spill word i is nonempty.
-    summary: Vec<usize>,
+    // Each group starts with a summary followed by up to BITS data words.
+    // The final group is only as long as its highest allocated data word.
+    // Summaries and data share one allocation without claiming padding slots.
+    spill: Vec<usize>,
 }
 
 impl FreeSlots {
+    #[inline]
+    fn position(word: usize) -> (usize, usize, usize) {
+        let spill = word - 1;
+        let base = (spill / BITS) * GROUP;
+        let bit = spill % BITS;
+        (base, base + bit + 1, bit)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn grow(&mut self, position: usize) {
+        self.spill.resize(position + 1, 0);
+    }
+
     #[inline]
     pub(super) fn insert(&mut self, index: usize) {
         let word = index / BITS;
@@ -20,16 +35,16 @@ impl FreeSlots {
             self.first |= bit;
             return;
         }
-        let spill = word - 1;
-        let group = spill / BITS;
-        if spill >= self.words.len() {
-            // Reserve summary first: if the second resize unwinds, its
-            // additional zero words do not claim nonexistent free slots.
-            self.summary.resize(group + 1, 0);
-            self.words.resize(spill + 1, 0);
+        let (base, position, summary_bit) = Self::position(word);
+        if position >= self.spill.len() {
+            self.grow(position);
         }
-        self.words[spill] |= bit;
-        self.summary[group] |= 1 << (spill % BITS);
+        let value = &mut self.spill[position];
+        let was_empty = *value == 0;
+        *value |= bit;
+        if was_empty {
+            self.spill[base] |= 1 << summary_bit;
+        }
     }
 
     #[inline]
@@ -40,46 +55,52 @@ impl FreeSlots {
             self.first &= !bit;
             return;
         }
-        let spill = word - 1;
-        if let Some(value) = self.words.get_mut(spill) {
+        let (base, position, summary_bit) = Self::position(word);
+        if let Some(value) = self.spill.get_mut(position) {
+            let before = *value;
             *value &= !bit;
-            if *value == 0 {
-                self.summary[spill / BITS] &= !(1 << (spill % BITS));
+            if before != 0 && *value == 0 {
+                self.spill[base] &= !(1 << summary_bit);
             }
         }
     }
 
     #[inline]
     pub(super) fn first(&self, cursor: usize) -> Option<usize> {
-        // Caller guarantees all slots before cursor are occupied. We still
-        // mask the first word/group to make boundary handling explicit.
         let word = cursor / BITS;
-        if word == 0 && self.first != 0 {
-            let available = self.first & (usize::MAX << (cursor % BITS));
+        let mask = usize::MAX << (cursor % BITS);
+        let start = if word == 0 {
+            let available = self.first & mask;
             if available != 0 {
                 return Some(available.trailing_zeros() as usize);
             }
-        }
-        let spill = word.saturating_sub(1);
-        let group = spill / BITS;
-        let summaries = self.summary.get(group..)?;
-        for (offset, &summary) in summaries.iter().enumerate() {
-            let mut candidates = if offset == 0 {
-                summary & (usize::MAX << (spill % BITS))
+            0
+        } else {
+            // Ordered refill typically finds the next slot in this word.
+            // Inspect it directly, then use the hierarchy only to skip gaps.
+            let (_, position, _) = Self::position(word);
+            let available = *self.spill.get(position)? & mask;
+            if available != 0 {
+                return Some(word * BITS + available.trailing_zeros() as usize);
+            }
+            word
+        };
+        let group = start / BITS;
+        let base = group * GROUP;
+        let summaries = self.spill.get(base..)?;
+        for (offset, &summary) in summaries.iter().step_by(GROUP).enumerate() {
+            let candidates = if offset == 0 {
+                summary & (usize::MAX << (start % BITS))
             } else {
                 summary
             };
-            while candidates != 0 {
+            if candidates != 0 {
                 let bit = candidates.trailing_zeros() as usize;
-                let spill_index = (group + offset) * BITS + bit;
-                let mut available = self.words[spill_index];
-                if word != 0 && spill_index == spill {
-                    available &= usize::MAX << (cursor % BITS);
-                }
-                if available != 0 {
-                    return Some((spill_index + 1) * BITS + available.trailing_zeros() as usize);
-                }
-                candidates &= candidates - 1;
+                let position = base + offset * GROUP + bit + 1;
+                let available = self.spill[position];
+                debug_assert_ne!(available, 0);
+                let word = (group + offset) * BITS + bit + 1;
+                return Some(word * BITS + available.trailing_zeros() as usize);
             }
         }
         None
@@ -87,26 +108,26 @@ impl FreeSlots {
 
     pub(super) fn clear(&mut self) {
         self.first = 0;
-        self.words.clear();
-        self.summary.clear();
+        self.spill.clear();
     }
 
     #[cfg(test)]
     pub(super) fn is_empty(&self) -> bool {
-        self.first == 0 && self.summary.iter().all(|&word| word == 0)
+        self.first == 0 && self.spill.iter().step_by(GROUP).all(|&word| word == 0)
     }
 
     #[cfg(test)]
-    pub(super) fn capacities(&self) -> (usize, usize) {
-        (self.words.capacity(), self.summary.capacity())
+    pub(super) fn capacity(&self) -> usize {
+        self.spill.capacity()
     }
 
     #[cfg(test)]
     pub(super) fn count(&self) -> usize {
         self.first.count_ones() as usize
             + self
-                .words
-                .iter()
+                .spill
+                .chunks(GROUP)
+                .flat_map(|group| &group[1..])
                 .map(|word| word.count_ones() as usize)
                 .sum::<usize>()
     }
@@ -123,13 +144,13 @@ mod tests {
         for index in (0..BITS).rev() {
             free.insert(index);
         }
-        assert_eq!(free.capacities(), (0, 0));
+        assert_eq!(free.capacity(), 0);
         for index in 0..BITS {
             assert_eq!(free.first(0), Some(index));
             free.remove(index);
         }
         assert!(free.is_empty());
-        assert_eq!(free.capacities(), (0, 0));
+        assert_eq!(free.capacity(), 0);
     }
 
     #[test]
@@ -152,9 +173,33 @@ mod tests {
             free.remove(index);
         }
         assert!(free.is_empty());
-        let capacities = free.capacities();
+        let capacities = free.capacity();
         free.clear();
-        assert_eq!(free.capacities(), capacities);
+        assert_eq!(free.capacity(), capacities);
+        assert_eq!(free.first(0), None);
+    }
+
+    #[test]
+    fn interleaved_summary_and_partial_group_preserve_order() {
+        let mut free = FreeSlots::default();
+        let boundary = BITS * (BITS + 1);
+        for index in [boundary + BITS + 3, BITS + 2, boundary - 1, boundary] {
+            free.insert(index);
+            free.insert(index);
+        }
+        assert_eq!(free.count(), 4);
+        assert_eq!(free.first(BITS + 3), Some(boundary - 1));
+        assert_eq!(free.first(boundary), Some(boundary));
+        free.remove(boundary);
+        free.remove(boundary);
+        assert_eq!(free.first(boundary), Some(boundary + BITS + 3));
+        free.remove(boundary + BITS + 3);
+        assert_eq!(free.first(boundary), None);
+        assert_eq!(free.first(usize::MAX), None);
+        assert_eq!(free.count(), 2);
+        let capacity = free.capacity();
+        free.clear();
+        assert_eq!(free.capacity(), capacity);
         assert_eq!(free.first(0), None);
     }
 

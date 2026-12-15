@@ -216,12 +216,12 @@ fn sparse_holes_cross_word_boundaries_in_index_order() {
     }
     assert_eq!(registry.live_count(), width);
     assert!(registry.free_slots.is_empty());
-    let capacity = registry.free_slots.capacities();
+    let capacity = registry.free_slots.capacity();
     let mut batch = registry.start_drain().unwrap();
     wake_drained(&mut batch);
     assert!(!registry.finish_drain(&mut batch));
     assert!(registry.free_slots.is_empty());
-    assert_eq!(registry.free_slots.capacities(), capacity);
+    assert_eq!(registry.free_slots.capacity(), capacity);
 }
 
 #[test]

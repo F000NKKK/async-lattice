@@ -25,14 +25,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test -p async-lattice-core --all-features runtime::scheduler
       - run: cargo test -p async-lattice-core --all-features runtime::waiters
-      - name: Build identical workloads on original, stable and candidate revisions
+      - name: Build identical workloads on original, current main and candidate revisions
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p bench-results "$RUNNER_TEMP/runtime-bin"
           { git rev-parse HEAD; rustc -Vv; lscpu; } > bench-results/environment.txt
           git worktree add --detach "$RUNNER_TEMP/runtime-base" c3a3438cb859dba8a107cbd1ba4b4fb11a1ea5fa
-          git worktree add --detach "$RUNNER_TEMP/runtime-stable" 636f8c12c55ad4677e1c87b22d6a7429737c59f8
+          git worktree add --detach "$RUNNER_TEMP/runtime-stable" 2d9720d12eaae1cc3a2da0974068e0196cdbd7bb
           for example in scheduler_owner_bench waiter_index_bench; do
             cp crates/async-lattice-core/examples/$example.rs "$RUNNER_TEMP/runtime-base/crates/async-lattice-core/examples/"
             (cd "$RUNNER_TEMP/runtime-base" && cargo build --release -p async-lattice-core --example "$example")
