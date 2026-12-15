@@ -258,10 +258,18 @@ impl<B: AsRef<[u8]>> SegmentedBuffer<B> {
     }
 
     /// Removes exactly `len` leading bytes as another owned sequence.
-    /// Out-of-range requests leave this sequence unchanged.
+    /// A nonempty full transfer moves the existing descriptor allocation.
+    /// Zero-length and out-of-range requests leave this sequence unchanged.
     pub fn split_to(&mut self, len: usize) -> Result<Self, BufferRangeError> {
         if len > self.len {
             return Err(BufferRangeError);
+        }
+        if len == 0 {
+            return Ok(Self::new(self.max_bytes, self.max_segments));
+        }
+        if len == self.len {
+            let empty = Self::new(self.max_bytes, self.max_segments);
+            return Ok(std::mem::replace(self, empty));
         }
         let mut prefix = Self::new(self.max_bytes, self.max_segments);
         let mut remaining = len;
@@ -605,6 +613,62 @@ mod tests {
         assert_eq!(suffix.as_ref(), b"NEXT");
         assert!(matches!(suffix, BufferSegment::Shared(_)));
         assert!(input.is_empty());
+    }
+
+    #[test]
+    fn full_segmented_transfer_reuses_descriptor_allocation() {
+        let first = vec![1, 2];
+        let second = vec![3, 4];
+        let first_ptr = first.as_ptr();
+        let second_ptr = second.as_ptr();
+        let mut input = SegmentedBuffer::new(4, 2);
+        input.push(BufferSegment::new(first)).unwrap();
+        input.push(BufferSegment::new(second)).unwrap();
+        let descriptors = input.segments.as_slices().0.as_ptr();
+        let capacity = input.segments.capacity();
+
+        assert!(input.split_to(5).is_err());
+        assert!(input.split_to(0).unwrap().is_empty());
+        assert_eq!(input.segments.as_slices().0.as_ptr(), descriptors);
+        let mut all = input.split_to(4).unwrap();
+        assert_eq!(all.segments.as_slices().0.as_ptr(), descriptors);
+        assert_eq!(all.segments.capacity(), capacity);
+        assert_eq!(input.segments.capacity(), 0);
+        assert!(input.is_empty());
+        let first = all.pop_front().unwrap();
+        let second = all.pop_front().unwrap();
+        assert_eq!(first.as_ref().as_ptr(), first_ptr);
+        assert_eq!(second.as_ref().as_ptr(), second_ptr);
+        assert!(matches!(first, BufferSegment::Owned(_)));
+        assert!(matches!(second, BufferSegment::Owned(_)));
+        assert!(all.is_empty());
+
+        input.push(BufferSegment::new(vec![5; 4])).unwrap();
+        assert!(input.push(BufferSegment::new(vec![6])).is_err());
+        let mut all = input.split_to(4).unwrap();
+        assert!(all.push(BufferSegment::new(vec![7])).is_err());
+    }
+
+    #[test]
+    fn segmented_chunks_preserve_exact_remaining_count() {
+        let mut input = SegmentedBuffer::new(8, 3);
+        input.push(BufferSegment::new(vec![1, 2])).unwrap();
+        input.push(BufferSegment::new(Vec::new())).unwrap();
+        input.push(BufferSegment::new(vec![3])).unwrap();
+        {
+            let mut chunks = input.chunks();
+            assert_eq!(chunks.len(), 2);
+            assert_eq!(chunks.next(), Some([1, 2].as_slice()));
+            assert_eq!(chunks.len(), 1);
+        }
+        let mut chunks = input.chunks();
+        assert_eq!(chunks.next(), Some([1, 2].as_slice()));
+        assert_eq!(chunks.next(), Some([3].as_slice()));
+        assert_eq!(chunks.len(), 0);
+        assert_eq!(chunks.next(), None);
+        assert_eq!(chunks.next(), None);
+        assert_eq!(input.segment_count(), 2);
+        assert_eq!(input.len(), 3);
     }
 
     #[test]
