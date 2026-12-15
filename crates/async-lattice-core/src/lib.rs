@@ -27,6 +27,7 @@
 //!
 //! The public API is feature-free: every item above is always available. The
 //! single Cargo feature, `test-support`, is empty and gates only test code.
+//! Generic memory ownership is supplied by `mem-materia-core`.
 //! Unit tests and the `testsupport` module compile only under
 //! `cfg(all(test, feature = "test-support"))` and `cfg(feature = "test-support")`
 //! respectively, so a normal build contains no test code.

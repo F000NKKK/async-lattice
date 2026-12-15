@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FACADE = "async-lattice"
 CORE = FACADE + "-core"
 PLATFORM = FACADE + "-platform"
+MATERIA = "mem-materia-core"
 NATIVE = FACADE + "-backend-native"
 BACKENDS = {
     "linux": FACADE + "-backend-linux",
@@ -29,7 +30,7 @@ def edge(name, cfg=None, optional=False, kind="normal"):
 
 # Required declared edges, including test-only edges. No build dependencies.
 POLICY = {
-    CORE: set(),
+    CORE: {edge(MATERIA)},
     PLATFORM: set(),
     NATIVE: {
         edge(CORE), edge(PLATFORM),
@@ -87,6 +88,11 @@ def violations(metadata):
                     actual = dep.get("path")
                     if actual is None or Path(actual).resolve() != expected.resolve():
                         errors.append(f"{name}: {other} must refer to its workspace member")
+            if other == MATERIA:
+                if dep.get("uses_default_features") or dep.get("path") is not None:
+                    errors.append(f"{name}: Materia must use its canonical dependency without defaults")
+                if not (dep.get("source") or "").startswith("git+https://github.com/F000NKKK/mem-materia?rev="):
+                    errors.append(f"{name}: Materia must use its pinned Git source")
             if dep["features"]:
                 errors.append(f"{name}: unexpected feature requests on {other}")
         for key in sorted(POLICY[name] - seen, key=repr):
@@ -109,7 +115,9 @@ def fixture():
             "dependencies": [
                 {"name": dep, "kind": None if kind == "normal" else kind,
                  "optional": opt, "target": cfg, "features": [],
-                 "path": str(ROOT / "crates" / dep) if dep in POLICY else None}
+                 "path": str(ROOT / "crates" / dep) if dep in POLICY else None,
+                 "uses_default_features": dep != MATERIA,
+                 "source": "git+https://github.com/F000NKKK/mem-materia?rev=1871960c5238944a2a28a46198cf4cb0ad631530" if dep == MATERIA else None}
                 for dep, kind, cfg, opt in sorted(edges, key=repr)
             ],
             "features": {key: sorted(value)

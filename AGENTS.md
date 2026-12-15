@@ -12,7 +12,7 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) and [index.md](index.md).
 The workspace follows the Net Lattice pattern without an artificial model crate.
 
 - `async-lattice-core`: portable executor, I/O, synchronization and scheduler
-  primitives; zero dependencies, no native provider or implicit runtime.
+  primitives; canonical Materia memory dependency only, no native provider or implicit runtime.
 - `async-lattice-platform`: dependency-free readiness provider ports.
 - `async-lattice-backend-native`: shared native runtime/reactor machinery;
   depends on core and platform; target-specific syscall dependencies stay here.
@@ -23,13 +23,13 @@ The workspace follows the Net Lattice pattern without an artificial model crate.
 
 Core and platform are siblings. Neither may depend on the facade or backends.
 No networking protocol belongs here. Generic memory ownership belongs to
-Materia; preserve existing buffer APIs until a compatible migration is agreed.
+Materia; Async re-exports its memory types rather than defining duplicates.
 
 ## Hard constraints
 
-- **Core zero dependencies.** Keep the core and its empty `test-support`
-  feature free of normal and dev dependencies; do not extend this rule to
-  native backends or the facade's internal workspace dependencies.
+- **Core dependency boundary.** Only canonical `mem-materia-core` is allowed
+  as a normal core dependency. Platform stays dependency-free; core has no
+  dev/build dependencies and `test-support` introduces no dependencies.
 - **Portable API.** Core public production items remain feature-independent;
   test helpers use `test-support`. Native capabilities are opt-in through the
   facade's `native`, `linux`, `windows`, and `macos` features.
@@ -67,7 +67,7 @@ Materia; preserve existing buffer APIs until a compatible migration is agreed.
 - `CHANGELOG.md` — release history (Keep a Changelog format).
 - `LICENSE` — MPL-2.0.
 - `.github/workflows/ci.yml` — fmt/clippy/test/doc/package gates plus the
-  hard zero-dependency check.
+  canonical core dependency check.
 - `index.md` — repository map.
 
 Do not reference YouTrack IDs in README, CHANGELOG, or rustdoc; restate facts

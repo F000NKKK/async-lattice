@@ -1,6 +1,6 @@
 name: CI
 
-# Core and platform remain dependency-free; native readiness backends are
+# Core uses canonical Materia; platform remains dependency-free. Native backends are
 # tested separately through the workspace feature matrix.
 
 on:
@@ -13,6 +13,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
 
 jobs:
   architecture:
@@ -77,26 +78,17 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
         run: cargo doc --workspace --no-deps
-      - name: zero normal dependencies
+      - name: Canonical core dependencies
         shell: bash
-        # `cargo tree` renders each package as its full package spec, and for
-        # a workspace member that spec embeds the filesystem path (which
-        # differs per checkout and OS), so an exact string match can never
-        # hold. Instead: the core crate's flat normal-dependency list must contain exactly
-        # one line and that line must be the async-lattice-core member itself. The
-        # empty `test-support` feature adds no dependency, so the graph is the
-        # same with and without it; both are checked.
         run: |
           for features in "" "--features test-support"; do
-            deps=$(cargo tree -e normal -p async-lattice-core $features --prefix none | sort -u)
+            deps=$(cargo tree -e normal -p async-lattice-core $features --prefix none --format '{p}' | sort -u)
             count=$(printf '%s\n' "$deps" | wc -l)
-            bad=$(printf '%s\n' "$deps" | grep -v '^async-lattice-core v0\.1\.0' || true)
-            if [ "$count" -ne 1 ] || [ -n "$bad" ]; then
-              echo "Unexpected normal dependency graph ($count entries):"
-              printf '%s\n' "$deps"
+            bad=$(printf '%s\n' "$deps" | grep -Ev '^(async-lattice-core|mem-materia-core) v0\.1\.0([[:space:]]|$)' || true)
+            if [ "$count" -ne 2 ] || [ -n "$bad" ]; then
+              printf 'Unexpected core dependency graph:\n%s\n' "$deps"
               exit 1
             fi
-            echo "Zero-dependency contract holds:"
             printf '%s\n' "$deps"
           done
 
