@@ -15,6 +15,21 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  architecture:
+    name: architecture (declared crate graph)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust 1.100.0
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.0"
+      - name: Check declared crate architecture
+        run: |
+          python3 scripts/check_architecture.py --self-test
+          python3 scripts/check_architecture.py
+
   msrv:
     name: Rust 1.100 MSRV
     runs-on: ubuntu-latest
