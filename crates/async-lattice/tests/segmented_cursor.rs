@@ -77,3 +77,36 @@ fn fixed_width_fields_read_across_four_owners_without_consuming_the_next_byte() 
     assert_eq!(reads[4].get(), 1);
     assert_eq!(buffer.len(), 65);
 }
+
+#[test]
+fn dynamic_fields_reuse_destination_without_partial_writes_on_short_input() {
+    let reads: [Cell<usize>; 3] = std::array::from_fn(|_| Cell::new(0));
+    let mut buffer = SegmentedBuffer::new(10, 3);
+    for (count, part) in reads.iter().zip([&b"!ab"[..], &b"cdef"[..], &b"gh?"[..]]) {
+        buffer.push(BufferSegment::new(Chunk(count, part))).unwrap();
+        count.set(0);
+    }
+
+    let mut cursor = buffer.cursor();
+    cursor.advance(1).unwrap();
+    let mut scratch = [0xAA; 10];
+    let capacity = scratch.len();
+    assert!(cursor.read_exact_into(&mut scratch).is_err());
+    cursor.read_exact_into(&mut scratch[..0]).unwrap();
+    assert_eq!(scratch, [0xAA; 10]);
+    assert_eq!(cursor.remaining(), 9);
+    assert!(reads.iter().all(|count| count.get() == 0));
+
+    cursor
+        .read_exact_into(&mut scratch[1..capacity - 1])
+        .unwrap();
+    assert_eq!(&scratch, b"\xAAabcdefgh\xAA");
+    assert!(reads.iter().all(|count| count.get() == 1));
+    assert_eq!(cursor.remaining(), 1);
+
+    cursor.read_exact_into(&mut scratch[1..2]).unwrap();
+    assert_eq!(&scratch, b"\xAA?bcdefgh\xAA");
+    assert!(cursor.chunk().is_empty());
+    assert_eq!(reads[2].get(), 2);
+    assert_eq!(buffer.len(), 10);
+}
