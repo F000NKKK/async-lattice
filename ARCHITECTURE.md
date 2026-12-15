@@ -150,13 +150,16 @@ wakes with an AcqRel per-task flag. Work ownership moves without caching
 Wakers. The integrated comparison against current main rejected stack
 batching: it regressed self-wake and small-budget workloads. Keep the
 single-entry driver path and remeasure the integrated candidate.
-The waiter registry uses an inline first free word and an index of nonempty
-spill words. Its generation, caller lock and notification ownership remain
-unchanged. The scheduler uses reusable task slots with generation-checked IDs. Stale
+The waiter registry stores the first free word and one arbitrary isolated
+spill word inline. A second nonempty spill word materializes the hierarchy,
+with summary and data words in one reusable vector. Its generation, caller
+lock and notification ownership remain unchanged. The scheduler uses reusable task slots with generation-checked IDs. Stale
 ready entries and retained wakers cannot address a new occupant; exhausted
 generations retire their slots. The single-entry driver path remains intact.
-Performance comparisons use archived baseline commits; the integrated
-changes require CI and benchmark verification before release.
+Performance comparisons use pinned baseline commits and a single CPU.
+First cancellation/reuse is also measured on prefilled registries, excluding
+queue construction and teardown from timing and allocation counts. The
+integrated changes require CI and benchmark verification before release.
 
 ## Domain-local capability providers
 

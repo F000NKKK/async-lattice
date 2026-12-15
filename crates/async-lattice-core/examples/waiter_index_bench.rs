@@ -69,13 +69,24 @@ const OPERATIONS: usize = 262_144;
 const SAMPLES: usize = 5;
 
 fn measure(name: &str, operations: usize, mut work: impl FnMut()) {
-    // Warm up reusable state and time without incrementing counters.
-    work();
-    work();
+    measure_prepared(name, operations, || (), |_| work());
+}
+
+fn measure_prepared<T>(
+    name: &str,
+    operations: usize,
+    mut prepare: impl FnMut() -> T,
+    mut work: impl FnMut(&mut T),
+) {
+    // Each timed pass starts with prepared state, outside the timer.
+    // Existing steady-state workloads retain their captured state.
+    work(&mut prepare());
+    work(&mut prepare());
     let mut samples = [0.0; SAMPLES];
     for sample in &mut samples {
+        let mut prepared = prepare();
         let start = Instant::now();
-        work();
+        work(&mut prepared);
         *sample = start.elapsed().as_secs_f64() * 1e9 / operations as f64;
     }
     samples.sort_by(f64::total_cmp);
@@ -86,8 +97,9 @@ fn measure(name: &str, operations: usize, mut work: impl FnMut()) {
     BYTES.store(0, Relaxed);
     DEALLOCS.store(0, Relaxed);
     RELEASED.store(0, Relaxed);
+    let mut prepared = prepare();
     COUNTING.store(true, Relaxed);
-    work();
+    work(&mut prepared);
     COUNTING.store(false, Relaxed);
 
     let median = samples[SAMPLES / 2];
@@ -139,6 +151,36 @@ fn cold(width: usize) {
             black_box(registry);
         }
     });
+}
+
+fn first_cancel_reuse(width: usize) {
+    // Bound the total number of prefilled slots while keeping enough
+    // independent registries to amortize the clock read.
+    let batches = (2_097_152 / width).clamp(8, 256);
+    measure_prepared(
+        &format!("first_cancel_reuse_{width}"),
+        batches,
+        || {
+            (0..batches)
+                .map(|_| {
+                    let mut registry = WaiterRegistry::new();
+                    let mut last = None;
+                    for _ in 0..width {
+                        last = None;
+                        assert!(registry.register(&mut last, Waker::noop().clone()).is_none());
+                    }
+                    (registry, last)
+                })
+                .collect::<Vec<_>>()
+        },
+        |registries| {
+            for (registry, key) in registries {
+                assert!(registry.remove(key).is_some());
+                assert!(registry.register(key, Waker::noop().clone()).is_none());
+                assert_eq!(key.unwrap().1, width - 1);
+            }
+        },
+    );
 }
 
 fn sparse(width: usize) {
@@ -214,6 +256,7 @@ fn main() {
         if width > 1 {
             dense(width, true);
             cold(width);
+            first_cancel_reuse(width);
             sparse(width);
             if width <= 16384 {
                 refill_half(width, false);

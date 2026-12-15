@@ -194,6 +194,35 @@ fn borrowed_match_rejects_cancelled_and_previous_generation_keys() {
 }
 
 #[test]
+fn isolated_high_slot_reuse_keeps_index_allocation_free() {
+    let width = WORD_BITS * 4 + 3;
+    let mut registry = WaiterRegistry::new();
+    let mut keys = vec![None; width];
+    for key in &mut keys {
+        assert!(registry.register(key, Waker::noop().clone()).is_none());
+    }
+    let storage = registry.buffer_storage();
+    for index in [width - 1, width - 2, WORD_BITS, width - 1] {
+        assert!(registry.remove(&mut keys[index]).is_some());
+        assert_eq!(registry.free_slots.capacity(), 0);
+        assert_eq!(registry.first_free(), Some(index));
+        assert!(
+            registry
+                .register(&mut keys[index], Waker::noop().clone())
+                .is_none()
+        );
+        assert_eq!(keys[index].unwrap().1, index);
+        assert_eq!(registry.free_slots.capacity(), 0);
+        assert_eq!(registry.buffer_storage(), storage);
+    }
+    assert_eq!(registry.live_count(), width);
+    assert!(registry.free_slots.is_empty());
+    let mut batch = registry.start_drain().unwrap();
+    wake_drained(&mut batch);
+    assert!(!registry.finish_drain(&mut batch));
+}
+
+#[test]
 fn sparse_holes_cross_word_boundaries_in_index_order() {
     let width = WORD_BITS * 4 + 3;
     let mut registry = WaiterRegistry::new();

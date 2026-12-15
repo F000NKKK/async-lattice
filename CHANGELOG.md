@@ -15,6 +15,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Synchronize all seven workspace crates to 0.2.0 and document the Linux,
   macOS and Windows providers, registry installation and optional features.
 - Compare ordered and interleaved waiter cancellation/refill workloads.
+- Store the waiter bitmap summary and data in one reusable allocation, with
+  an inline isolated-word path and direct cursor-word lookup.
+- Measure first cancellation and reuse independently of queue construction;
+  report allocation, reallocation and deallocation counts in paired runs.
+- Use one canonical `v.X.Y.Z` GitHub release tag for the synchronized workspace.
 
 - A panicking timer wake callback no longer interrupts dispatch of other
   due timers on the native reactor. A panicking socket readiness callback

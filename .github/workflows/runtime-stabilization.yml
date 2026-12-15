@@ -81,12 +81,12 @@ jobs:
                               data.setdefault((variant, row['case']), []).append(row)
               with (folder / f'{example}-summary.csv').open('w') as output:
                   writer = csv.writer(output)
-                  writer.writerow(['case','base_ns','stable_ns','candidate_ns','speedup_vs_stable','base_alloc','stable_alloc','candidate_alloc','base_bytes','stable_bytes','candidate_bytes'])
+                  writer.writerow(['case','base_ns','stable_ns','candidate_ns','speedup_vs_stable','base_alloc','stable_alloc','candidate_alloc','base_bytes','stable_bytes','candidate_bytes','base_realloc','stable_realloc','candidate_realloc','base_dealloc','stable_dealloc','candidate_dealloc'])
                   for case in sorted({key[1] for key in data}):
                       rows = [data[variant, case] for variant in ('base', 'stable', 'integrated')]
                       assert all(len(samples) == 7 for samples in rows)
                       a,b,c = [statistics.median(float(row['median_ns_per_op']) for row in samples) for samples in rows]
-                      counters = [max(int(row[key]) for row in samples) for key in ('alloc_calls','requested_bytes') for samples in rows]
+                      counters = [max(int(row[key]) for row in samples) for key in ('alloc_calls','requested_bytes','realloc_calls','dealloc_calls') for samples in rows]
                       writer.writerow([case,f'{a:.3f}',f'{b:.3f}',f'{c:.3f}',f'{b/c:.3f}',*counters])
               print(example)
               print((folder / f'{example}-summary.csv').read_text())
