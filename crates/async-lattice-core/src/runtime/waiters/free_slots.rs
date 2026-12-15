@@ -149,6 +149,54 @@ impl FreeSlots {
         None
     }
 
+    // Consume a vacancy in the same word lookup used to discover it.
+    // Keep the hierarchy search as the gap path.
+    #[inline]
+    pub(super) fn take_first(&mut self, cursor: usize) -> Option<usize> {
+        let word = cursor / BITS;
+        let mask = usize::MAX << (cursor % BITS);
+        if word == 0 {
+            let available = self.first & mask;
+            if available != 0 {
+                let bit = available.trailing_zeros() as usize;
+                self.first &= !(1 << bit);
+                return Some(bit);
+            }
+        }
+        if self.spill.is_empty() {
+            if self.lone_bits == 0 || self.lone_word < word {
+                return None;
+            }
+            let available = if self.lone_word == word {
+                self.lone_bits & mask
+            } else {
+                self.lone_bits
+            };
+            if available == 0 {
+                return None;
+            }
+            let bit = available.trailing_zeros() as usize;
+            self.lone_bits &= !(1 << bit);
+            return Some(self.lone_word * BITS + bit);
+        }
+        if word != 0 {
+            let (base, position, summary_bit) = Self::position(word);
+            let value = self.spill.get_mut(position)?;
+            let available = *value & mask;
+            if available != 0 {
+                let bit = available.trailing_zeros() as usize;
+                *value &= !(1 << bit);
+                if *value == 0 {
+                    self.spill[base] &= !(1 << summary_bit);
+                }
+                return Some(word * BITS + bit);
+            }
+        }
+        let index = self.first(cursor)?;
+        self.remove(index);
+        Some(index)
+    }
+
     pub(super) fn clear(&mut self) {
         self.first = 0;
         self.lone_bits = 0;
@@ -281,6 +329,35 @@ mod tests {
     }
 
     #[test]
+    fn take_first_preserves_earlier_bits_and_summary_boundaries() {
+        let mut free = FreeSlots::default();
+        let boundary = BITS * (BITS + 1);
+        for index in [1, 3, BITS, BITS + 7, boundary, boundary + 2] {
+            free.insert(index);
+        }
+        for (cursor, expected) in [
+            (2, 3),
+            (BITS + 1, BITS + 7),
+            (boundary + 1, boundary + 2),
+            (0, 1),
+            (0, BITS),
+            (0, boundary),
+        ] {
+            assert_eq!(free.take_first(cursor), Some(expected));
+        }
+        assert_eq!(free.take_first(0), None);
+        assert!(free.is_empty());
+
+        free.clear();
+        free.insert(boundary);
+        free.insert(boundary + 2);
+        assert_eq!(free.take_first(boundary + 1), Some(boundary + 2));
+        assert_eq!(free.take_first(boundary + 1), None);
+        assert_eq!(free.take_first(0), Some(boundary));
+        assert!(free.is_empty());
+    }
+
+    #[test]
     fn sparse_churn_matches_ordered_reference() {
         let mut free = FreeSlots::default();
         let mut reference = BTreeSet::new();
@@ -291,6 +368,7 @@ mod tests {
             rng ^= rng >> 7;
             rng ^= rng << 17;
             let index = rng as usize % (BITS * BITS * 4 + 19);
+            let cursor = (rng >> 16) as usize % (BITS * BITS * 4 + 19);
             if step % 251 == 0 {
                 free.clear();
                 reference.clear();
@@ -301,7 +379,13 @@ mod tests {
                 free.remove(index);
                 reference.remove(&index);
             }
-            let cursor = (rng >> 16) as usize % (BITS * BITS * 4 + 19);
+            if step % 7 == 0 {
+                let expected = reference.range(cursor..).next().copied();
+                assert_eq!(free.take_first(cursor), expected);
+                if let Some(index) = expected {
+                    reference.remove(&index);
+                }
+            }
             assert_eq!(free.first(0), reference.first().copied());
             assert_eq!(
                 free.first(cursor),

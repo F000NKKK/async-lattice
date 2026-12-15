@@ -23,7 +23,7 @@ pub struct WaiterRegistry {
     waiters: Vec<Option<Waker>>,
     spare: Vec<Option<Waker>>,
     live: usize,
-    // Inline first word and a summary of nonempty spill words.
+    // Inline first and isolated spill words, with a reusable hierarchy.
     // Storage is retained across epochs; zero bits never own a waker.
     free_slots: FreeSlots,
     // Every slot before this cursor is occupied. Dense registrations append
@@ -46,6 +46,7 @@ impl WaiterRegistry {
         self.free_slots.remove(idx);
     }
 
+    #[cfg(test)]
     #[inline]
     fn first_free(&self) -> Option<usize> {
         if self.live == self.waiters.len() {
@@ -97,11 +98,15 @@ impl WaiterRegistry {
                 }
             };
         }
-        let idx = match self.first_free() {
+        let free = if self.live == self.waiters.len() {
+            None
+        } else {
+            self.free_slots.take_first(self.next_free)
+        };
+        let idx = match free {
             Some(idx) => {
                 debug_assert!(self.waiters[idx].is_none());
                 self.waiters[idx] = Some(waker);
-                self.mark_occupied(idx);
                 idx
             }
             None => {
