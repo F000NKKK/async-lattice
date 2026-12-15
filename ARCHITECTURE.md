@@ -123,7 +123,7 @@ queue and original storage owners rather than rebuilding the queue. A zero
 request leaves the source unchanged. Borrowed `chunks` retains its exact
 remaining segment count without materializing payload bytes.
 
-Migration is incremental: unify revision pins across dependent repositories,
+Migration is incremental: unify published Materia versions across dependent repositories,
 then introduce owned-buffer I/O and pooled receive paths, integrate stream
 and packet codecs, and migrate HTTP/DNS/QUIC message ownership. Keep existing
 APIs as compatibility adapters until the new path is verified. Measure
@@ -132,15 +132,15 @@ and lease-release tests guard the unchanged-byte handoff.
 
 ## Canonical memory types
 
-Async Core uses the pinned `mem-materia-core` dependency with defaults disabled.
+Async Core uses the published `mem-materia-core` 0.2.0 dependency with defaults disabled.
 The six former Async definitions are removed; existing I/O names are direct
 re-exports, not wrappers. Core has no executor dependency. Platform remains
 independent. Verify the ordinary CI matrix and package availability before
-publishing; dependent repositories must coordinate Git revisions. The changed
+publishing; dependent repositories must coordinate Materia versions. The changed
 canonical type identity and error/Debug representations require downstream
 verification.
 
-## Runtime stabilization candidate
+## Runtime stabilization
 
 The integrated scheduler keeps the current main branch's borrowed driver
 wake and panic-isolated task destruction, while coalescing concurrent
@@ -150,8 +150,11 @@ batching: it regressed self-wake and small-budget workloads. Keep the
 single-entry driver path and remeasure the integrated candidate.
 The waiter registry uses an inline first free word and an index of nonempty
 spill words. Its generation, caller lock and notification ownership remain
-unchanged. These candidates are validated together against the current main
-revision, with no change to public types, dependencies or native backends.
+unchanged. The scheduler uses reusable task slots with generation-checked IDs. Stale
+ready entries and retained wakers cannot address a new occupant; exhausted
+generations retire their slots. The single-entry driver path remains intact.
+Performance comparisons use archived baseline commits; the integrated
+changes require CI and benchmark verification before release.
 
 ## Domain-local capability providers
 
@@ -160,7 +163,7 @@ The native backend inherits BMI1, BMI2 and POPCNT by named mapping from
 Materia's cached CPU snapshot. An initialized reactor reports its actual
 OS readiness capability; RuntimeHandle delegates to the reactor. No AVX
 or unrelated memory flags are imported. Availability does not imply a
-specialized Async kernel. Core and native Materia use one pinned Git source;
+specialized Async kernel. Core and native Materia use the same published 0.2.0 registry release;
 Core still depends only on Materia Core. SDK alone composes all domains.
 The runtime integration test retains owned Slab leases across Pending,
 then verifies completion and shutdown reclaim the same bounded capacity.

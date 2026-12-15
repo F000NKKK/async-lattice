@@ -1,19 +1,20 @@
-"""Verify foundation .crate archives before their registry dependencies are published."""
+"""Verify foundation packages against the published, locked Materia crates."""
 
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import tarfile
 import tempfile
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
-GIT_SOURCE = "git+https://github.com/F000NKKK/mem-materia"
 CORE = "async-lattice-core"
 PLATFORM = "async-lattice-platform"
 MATERIA = "mem-materia-core"
+SOURCE = "registry+https://github.com/rust-lang/crates.io-index"
+VERSION = "0.2.0"
+MATERIA_PACKAGES = {MATERIA, "mem-materia-platform", "mem-materia-backend-native"}
 
 
 def metadata():
@@ -23,14 +24,15 @@ def metadata():
     return json.loads(raw)
 
 
-def pinned_materia(graph, core):
-    node = next(node for node in graph["resolve"]["nodes"] if node["id"] == core["id"])
-    dependency = next(dep for dep in node["deps"] if dep["name"] == "mem_materia_core")
-    crate = next(package for package in graph["packages"] if package["id"] == dependency["pkg"])
-    source = crate["source"] or ""
-    if not source.startswith(GIT_SOURCE + "?rev="):
-        raise SystemExit(f"expected a locked Materia Git revision, got {source!r}")
-    return Path(crate["manifest_path"]).parent
+def check_materia(graph):
+    packages = [p for p in graph["packages"] if p["name"] in MATERIA_PACKAGES]
+    if len(packages) != len(MATERIA_PACKAGES) or {
+        p["name"] for p in packages
+    } != MATERIA_PACKAGES:
+        raise SystemExit("expected exactly one resolved package for each Materia crate")
+    for package in packages:
+        if package["source"] != SOURCE or package["version"] != VERSION:
+            raise SystemExit(f"unexpected Materia package: {package['id']}")
 
 
 def check_registry_manifest(target, package):
@@ -42,50 +44,28 @@ def check_registry_manifest(target, package):
     if name == CORE:
         dependency = normalized["dependencies"][MATERIA]
         source_keys = {"git", "path", "registry", "registry-index"}
-        if "version" not in dependency or source_keys & dependency.keys():
-            raise SystemExit(f"the packaged Materia dependency must use a registry version: {dependency}")
-
-
-def stage_checkout(destination):
-    # Cargo records the local patch in its input lockfile while packaging.
-    # Copy tracked and non-ignored files so that the real worktree stays clean.
-    paths = subprocess.check_output(
-        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=ROOT
-    )
-    for entry in set(paths.split(b"\0")) - {b""}:
-        relative = Path(os.fsdecode(entry))
-        source = ROOT / relative
-        if source.is_file():
-            target = destination / relative
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, target)
+        if (dependency.get("version") != VERSION or
+                source_keys & dependency.keys() or
+                dependency.get("default-features") is not False):
+            raise SystemExit(f"unexpected packaged Materia dependency: {dependency}")
 
 
 def main():
     graph = metadata()
+    check_materia(graph)
     packages = {
-        pkg["name"]: pkg
-        for pkg in graph["packages"]
+        pkg["name"]: pkg for pkg in graph["packages"]
         if pkg["id"] in graph["workspace_members"]
     }
-    materia = pinned_materia(graph, packages[CORE])
-    # Cargo strips the Git source when packaging. Patch only the temporary
-    # development check, not the emitted manifest or the release preflight.
-    patch = f"patch.crates-io.{MATERIA}.path={json.dumps(str(materia), ensure_ascii=False)}"
     with tempfile.TemporaryDirectory(prefix="async-package-") as directory:
-        staged = Path(directory) / "workspace"
-        target = Path(directory) / "target"
-        stage_checkout(staged)
-        subprocess.run(
-            [
-                "cargo", "package", "--offline", "--allow-dirty", "-p", CORE, "-p", PLATFORM,
-                "--config", patch,
-            ],
-            cwd=staged, env=dict(os.environ, CARGO_TARGET_DIR=str(target)), check=True,
-        )
+        target = Path(directory)
         for name in (CORE, PLATFORM):
+            subprocess.run(
+                ["cargo", "package", "--locked", "--allow-dirty", "-p", name],
+                cwd=ROOT, env=dict(os.environ, CARGO_TARGET_DIR=str(target)), check=True,
+            )
             check_registry_manifest(target, packages[name])
-    print("Verified both archives; crates.io release readiness is a separate check.")
+    print("Verified both archives against published Materia; no local patch.")
 
 
 if __name__ == "__main__":

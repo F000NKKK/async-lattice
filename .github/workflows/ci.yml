@@ -5,15 +5,15 @@ name: CI
 
 on:
   push:
-    branches: [main, arch/capability-provider, integration/runtime-stabilization, perf/scheduler-generational-slots]
+    branches: [main, 'integration/**', 'perf/**', 'release/**', 'arch/**']
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 env:
   CARGO_TERM_COLOR: always
-  CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
 
 jobs:
   architecture:
@@ -44,10 +44,10 @@ jobs:
           components: rustfmt
       - name: cargo fmt --check
         run: cargo fmt --all -- --check
-      - name: cargo check --workspace
-        run: cargo check --workspace
+      - name: cargo check --locked --workspace
+        run: cargo check --locked --workspace
       - name: cargo test --workspace (test-support)
-        run: cargo test --workspace --all-features
+        run: cargo test --locked --workspace --all-features
 
   ci:
     name: ci (${{ matrix.os }})
@@ -66,26 +66,27 @@ jobs:
       - name: cargo fmt --check
         run: cargo fmt --all -- --check
       - name: cargo clippy -D warnings (default)
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: cargo clippy -D warnings (test-support)
-        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - name: cargo test --workspace (test-support)
-        run: cargo test --workspace --all-features
+        run: cargo test --locked --workspace --all-features
       - name: Runtime benchmark and allocation diagnostics
         if: runner.os == 'Linux'
-        run: cargo run --release -p async-lattice-core --example runtime_bench
+        run: cargo run --locked --release -p async-lattice-core --example runtime_bench
       - name: cargo doc -D warnings
         env:
           RUSTDOCFLAGS: -D warnings
-        run: cargo doc --workspace --no-deps
+        run: cargo doc --locked --workspace --no-deps
       - name: Canonical core dependencies
         shell: bash
         run: |
           for features in "" "--features test-support"; do
-            deps=$(cargo tree -e normal -p async-lattice-core $features --prefix none --format '{p}' | sort -u)
+            deps=$(cargo tree --locked -e normal -p async-lattice-core $features --prefix none --format '{p}' | sort -u)
             count=$(printf '%s\n' "$deps" | wc -l)
-            bad=$(printf '%s\n' "$deps" | grep -Ev '^(async-lattice-core|mem-materia-core) v0\.1\.0([[:space:]]|$)' || true)
-            if [ "$count" -ne 2 ] || [ -n "$bad" ]; then
+            if [ "$count" -ne 2 ] ||
+               ! printf '%s\n' "$deps" | grep -Eq '^async-lattice-core v[0-9]+\.[0-9]+\.[0-9]+([[:space:]]|$)' ||
+               ! printf '%s\n' "$deps" | grep -Eq '^mem-materia-core v0\.2\.0([[:space:]]|$)'; then
               printf 'Unexpected core dependency graph:\n%s\n' "$deps"
               exit 1
             fi
@@ -102,7 +103,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: cargo package --list
         run: cargo package --list --workspace --allow-dirty
-      - name: Verify development packages with the locked Materia source
+      - name: Verify foundation packages against published Materia
         run: python3 scripts/check_packages.py
 
   miri-runtime-stabilization:
@@ -114,5 +115,5 @@ jobs:
         with:
           components: miri
       - run: cargo miri setup
-      - run: cargo miri test -p async-lattice-core --features test-support runtime::scheduler
-      - run: cargo miri test -p async-lattice-core --features test-support runtime::waiters
+      - run: cargo miri test --locked -p async-lattice-core --features test-support runtime::scheduler
+      - run: cargo miri test --locked -p async-lattice-core --features test-support runtime::waiters

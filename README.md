@@ -89,9 +89,9 @@ pool is provided. A Windows IOCP completion backend remains a future extension.
 > to crates.io. See [CHANGELOG.md](CHANGELOG.md) for the current state.
 
 To verify the core and platform archives before publication, run
-`python3 scripts/check_packages.py` (Python 3.11+). The check uses the
-locked Materia Git revision locally without changing published dependency
-metadata. A crates.io release still requires publishing Materia first.
+`python3 scripts/check_packages.py` (Python 3.11+). The check verifies the
+archives against the published Mem Materia 0.2.0 crates using the locked
+crates.io source, without a local patch.
 
 ## 🌟 Key Features
 

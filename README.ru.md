@@ -79,9 +79,9 @@ Tokio, `async-io`, `futures::executor` или собственный.
 > на crates.io. Текущее состояние — в [CHANGELOG.md](CHANGELOG.md).
 
 Для проверки архивов core и platform до выпуска запустите
-`python3 scripts/check_packages.py` (Python 3.11+). Проверка локально
-использует закреплённую Git-ревизию Materia, не меняя зависимости
-в готовых пакетах. Для выпуска на crates.io сначала нужно опубликовать Materia.
+`python3 scripts/check_packages.py` (Python 3.11+). Проверка использует
+опубликованные крейты Mem Materia 0.2.0 из crates.io, закреплённые
+в Cargo.lock, без локальной подмены источника.
 
 ## 🌟 Ключевые возможности
 

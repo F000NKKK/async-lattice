@@ -123,10 +123,12 @@ impl Tasks {
     }
 
     pub(super) fn into_owned(self) -> impl Iterator<Item = Work> {
-        self.slots.into_iter().filter_map(|slot| match slot.occupancy {
-            Occupancy::Live(work) => work,
-            Occupancy::Free(_) => None,
-        })
+        self.slots
+            .into_iter()
+            .filter_map(|slot| match slot.occupancy {
+                Occupancy::Live(work) => work,
+                Occupancy::Free(_) => None,
+            })
     }
 
     #[cfg(all(test, feature = "test-support"))]

@@ -13,6 +13,8 @@ CORE = FACADE + "-core"
 PLATFORM = FACADE + "-platform"
 MATERIA = "mem-materia-core"
 MATERIA_NATIVE = "mem-materia-backend-native"
+MATERIA_SOURCE = "registry+https://github.com/rust-lang/crates.io-index"
+MATERIA_REQUIREMENT = "^0.2.0"
 NATIVE = FACADE + "-backend-native"
 BACKENDS = {
     "linux": FACADE + "-backend-linux",
@@ -99,8 +101,10 @@ def violations(metadata):
             if other in (MATERIA, MATERIA_NATIVE):
                 if dep.get("uses_default_features") or dep.get("path") is not None:
                     errors.append(f"{name}: Materia must use its canonical dependency without defaults")
-                if not (dep.get("source") or "").startswith("git+https://github.com/F000NKKK/mem-materia?rev="):
-                    errors.append(f"{name}: Materia must use its pinned Git source")
+                if dep.get("source") != MATERIA_SOURCE or dep.get("registry") is not None:
+                    errors.append(f"{name}: Materia must use the canonical crates.io source")
+                if dep.get("req") != MATERIA_REQUIREMENT:
+                    errors.append(f"{name}: Materia must use {MATERIA_REQUIREMENT}")
             expected_features = required_features(other, dep.get("kind"))
             if set(dep["features"]) != expected_features:
                 errors.append(f"{name}: unexpected feature requests on {other}")
@@ -118,8 +122,8 @@ def violations(metadata):
         for dep in package.get("dependencies", [])
         if dep["name"] in (MATERIA, MATERIA_NATIVE)
     }
-    if len(materia_sources) != 1:
-        errors.append("Materia core and native must share one canonical Git revision")
+    if materia_sources != {MATERIA_SOURCE}:
+        errors.append("Materia core and native must share the canonical registry source")
     return errors
 
 
@@ -134,7 +138,8 @@ def fixture():
                  "features": sorted(required_features(dep, kind)),
                  "path": str(ROOT / "crates" / dep) if dep in POLICY else None,
                  "uses_default_features": dep not in (MATERIA, MATERIA_NATIVE),
-                 "source": "git+https://github.com/F000NKKK/mem-materia?rev=afd9cb912ea9a5f1d6c8e6f408233b725e1a8b57" if dep in (MATERIA, MATERIA_NATIVE) else None}
+                 "source": MATERIA_SOURCE if dep in (MATERIA, MATERIA_NATIVE) else None,
+                 "req": MATERIA_REQUIREMENT if dep in (MATERIA, MATERIA_NATIVE) else "*"}
                 for dep, kind, cfg, opt in sorted(edges, key=repr)
             ],
             "features": {key: sorted(value)
@@ -190,10 +195,18 @@ class BoundaryTests(unittest.TestCase):
         normal["features"].append("aligned-pool")
         self.assertTrue(any("feature requests" in e for e in violations(self.data)))
 
-    def test_materia_revision_mismatch(self):
+    def test_materia_git_source_rejected(self):
         self.dependency(NATIVE, MATERIA_NATIVE)["source"] = (
             "git+https://github.com/F000NKKK/mem-materia?rev=wrong")
-        self.assertTrue(any("one canonical Git revision" in e for e in violations(self.data)))
+        self.assertTrue(any("canonical crates.io source" in e for e in violations(self.data)))
+
+    def test_materia_version_mismatch(self):
+        self.dependency(CORE, MATERIA)["req"] = "^0.1.0"
+        self.assertTrue(any("Materia must use" in e for e in violations(self.data)))
+
+    def test_materia_alternate_registry_rejected(self):
+        self.dependency(CORE, MATERIA)["registry"] = "https://example.invalid"
+        self.assertTrue(any("canonical crates.io source" in e for e in violations(self.data)))
 
     def test_materia_native_not_in_platform(self):
         self.package(PLATFORM)["dependencies"].append(

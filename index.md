@@ -61,4 +61,5 @@ cargo tree -e normal -p async-lattice-core --features test-support
 ```
 
 See the CI workflow for packaging and per-platform verification. The
-core dependency assertion permits only the canonical Materia package.
+core dependency assertion permits only the canonical Materia 0.2.0 package.
+The package check verifies published dependencies without a local registry patch.

@@ -6,6 +6,13 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Use published Mem Materia 0.2.0 from crates.io in the core and native
+  backend, with locked checksums and no development Git or package patch.
+- Retain the integrated generation-checked task slots, coalesced wake path,
+  and bounded slab ownership tests; fix scheduler formatting for Rust 1.100.
+- Update CI to validate the locked dependency graph and foundation archives
+  against the registry, and allow repeatable scheduler baseline comparisons.
+
 - A panicking timer wake callback no longer interrupts dispatch of other
   due timers on the native reactor. A panicking socket readiness callback
   also no longer interrupts dispatch to other waiters. Native timer and

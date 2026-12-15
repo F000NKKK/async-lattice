@@ -1,7 +1,14 @@
 name: Scheduler generational slot comparison
 on:
   push:
-    branches: [perf/scheduler-generational-slots]
+    branches: [main, 'perf/**']
+    paths:
+      - 'crates/async-lattice-core/src/runtime/**'
+      - 'crates/async-lattice-core/examples/scheduler_owner_bench.rs'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/runtime-stabilization.yml'
+  workflow_dispatch:
 permissions:
   contents: read
 env:
