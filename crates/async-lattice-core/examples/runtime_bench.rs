@@ -11,6 +11,7 @@ use std::{
     time::Instant,
 };
 
+use async_lattice_core::io::{BufferSegment, SegmentedBuffer};
 use async_lattice_core::runtime::{
     channel::bounded_resync,
     completion::Completion,
@@ -135,6 +136,71 @@ fn registry_case(name: &str, width: usize, cancel_half: bool) {
             assert!(!registry.finish_drain(&mut batch));
         }
     });
+}
+
+// Compare descriptor and ownership work using pre-existing borrowed storage.
+// Both sides include chain construction and destruction; no payload is
+// allocated or copied. These are algorithm comparators, not old Git builds.
+fn chain_with_segments(width: usize) -> SegmentedBuffer<&'static [u8]> {
+    static PAYLOAD: [u8; 64] = [42; 64];
+    let mut chain = SegmentedBuffer::new(width * PAYLOAD.len(), width);
+    for _ in 0..width {
+        chain
+            .push(BufferSegment::new(black_box(PAYLOAD.as_slice())))
+            .unwrap();
+    }
+    chain
+}
+
+fn memory_cases() {
+    static PAYLOAD: [u8; 64] = [42; 64];
+    measure("memory_single_deque_descriptor", OPERATIONS, || {
+        for _ in 0..OPERATIONS {
+            let mut queue = std::collections::VecDeque::new();
+            queue.push_back(BufferSegment::new(black_box(PAYLOAD.as_slice())));
+            drop(black_box(queue.pop_front().unwrap()));
+        }
+    });
+    measure("memory_single_inline_descriptor", OPERATIONS, || {
+        for _ in 0..OPERATIONS {
+            let mut chain = chain_with_segments(1);
+            drop(black_box(chain.pop_front().unwrap()));
+        }
+    });
+    measure("memory_prefix_take_drop", OPERATIONS, || {
+        for _ in 0..OPERATIONS {
+            let mut chain = chain_with_segments(1);
+            drop(black_box(chain.split_to(32).unwrap()));
+            drop(black_box(chain));
+        }
+    });
+    measure("memory_prefix_discard", OPERATIONS, || {
+        for _ in 0..OPERATIONS {
+            let mut chain = chain_with_segments(1);
+            chain.discard_prefix(32).unwrap();
+            drop(black_box(chain));
+        }
+    });
+    for width in [8, 64, 512] {
+        let rounds = OPERATIONS / width;
+        measure(&format!("memory_full_rebuild_{width}"), rounds, || {
+            for _ in 0..rounds {
+                let mut input = chain_with_segments(width);
+                let mut output = SegmentedBuffer::new(width * 64, width);
+                while let Some(segment) = input.pop_front() {
+                    output.push(segment).unwrap();
+                }
+                drop(black_box(output));
+            }
+        });
+        measure(&format!("memory_full_transfer_{width}"), rounds, || {
+            for _ in 0..rounds {
+                let mut input = chain_with_segments(width);
+                let len = input.len();
+                drop(black_box(input.split_to(len).unwrap()));
+            }
+        });
+    }
 }
 
 fn main() {
@@ -278,4 +344,6 @@ fn main() {
             }
         }
     });
+
+    memory_cases();
 }
