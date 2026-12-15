@@ -1,6 +1,7 @@
 //! Single-consumer wake registration shared by asynchronous bridges.
 
 use std::{
+    any::Any,
     panic::{AssertUnwindSafe, catch_unwind},
     sync::{Mutex, MutexGuard, PoisonError},
     task::Waker,
@@ -84,9 +85,13 @@ impl WakerSlot {
 // may itself panic; contain that panic too. Bound the number of attempts
 // because arbitrary foreign code can produce an infinite chain of payloads.
 fn isolate(action: impl FnOnce()) {
-    let Err(mut payload) = catch_unwind(AssertUnwindSafe(action)) else {
-        return;
-    };
+    if let Err(payload) = catch_unwind(AssertUnwindSafe(action)) {
+        drop_panic_payload_guarded(payload);
+    }
+}
+
+/// Disposes of a caught panic without unwinding through the caller's cleanup.
+pub(crate) fn drop_panic_payload_guarded(mut payload: Box<dyn Any + Send>) {
     for _ in 0..2 {
         match catch_unwind(AssertUnwindSafe(move || drop(payload))) {
             Ok(()) => return,

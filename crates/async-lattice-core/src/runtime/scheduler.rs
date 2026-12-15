@@ -16,7 +16,7 @@ use std::{
 
 use crate::executor::{BackgroundTask, BoxTask, TaskSpawner};
 
-use super::waker::wake_guarded;
+use super::waker::{drop_panic_payload_guarded, wake_guarded};
 
 const ACTIVE: u8 = 0;
 const COMPLETED: u8 = 1;
@@ -254,7 +254,7 @@ impl Scheduler {
                     Ok(Poll::Ready(())) => signal.finish(COMPLETED),
                     Err(payload) => {
                         signal.finish(PANICKED);
-                        drop(payload);
+                        drop_panic_payload_guarded(payload);
                     }
                 }
             }

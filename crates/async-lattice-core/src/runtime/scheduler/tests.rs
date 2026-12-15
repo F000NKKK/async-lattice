@@ -77,3 +77,30 @@ fn a_panicking_task_does_not_stop_the_next_task() {
     assert_eq!(failed.status(), TaskStatus::Panicked);
     assert_eq!(next.status(), TaskStatus::Completed);
 }
+
+#[test]
+fn panicking_payload_destructor_does_not_leave_an_owned_task_behind() {
+    struct PanickingPayload(Arc<AtomicUsize>);
+
+    impl Drop for PanickingPayload {
+        fn drop(&mut self) {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            panic!("panic while disposing of the task's payload");
+        }
+    }
+
+    let mut scheduler = Scheduler::new(Waker::noop().clone());
+    let payload_drops = Arc::new(AtomicUsize::new(0));
+    let payload = PanickingPayload(Arc::clone(&payload_drops));
+    let failed = scheduler.spawner().spawn_task(async move {
+        std::panic::panic_any(payload);
+    });
+    let next = scheduler.spawner().spawn_task(async {});
+
+    assert_eq!(scheduler.run_ready(2), 2);
+    assert_eq!(payload_drops.load(Ordering::Relaxed), 1);
+    assert_eq!(failed.status(), TaskStatus::Panicked);
+    assert_eq!(next.status(), TaskStatus::Completed);
+    assert_eq!(scheduler.task_count(), 0);
+    assert!(!scheduler.has_ready());
+}

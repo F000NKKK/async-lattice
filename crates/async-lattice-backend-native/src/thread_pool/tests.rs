@@ -11,6 +11,28 @@ use super::*;
 const LIMIT: Duration = Duration::from_secs(5);
 
 #[test]
+fn worker_stays_available_after_a_task_panic_payload_panics_on_drop() {
+    struct PanickingPayload;
+
+    impl Drop for PanickingPayload {
+        fn drop(&mut self) {
+            panic!("task panic payload destructor");
+        }
+    }
+
+    let owner = ThreadPool::new(NonZeroUsize::MIN).unwrap();
+    let pool = owner.handle();
+    let failed = pool.spawn_task(async { std::panic::panic_any(PanickingPayload) });
+    let (done, completed) = mpsc::channel();
+    let next = pool.spawn_task(async move { done.send(()).unwrap() });
+
+    completed.recv_timeout(LIMIT).unwrap();
+    owner.shutdown().unwrap();
+    assert_eq!(failed.status(), TaskStatus::Panicked);
+    assert_eq!(next.status(), TaskStatus::Completed);
+}
+
+#[test]
 fn jobs_execute_simultaneously_on_two_different_workers() {
     let owner = ThreadPool::new(NonZeroUsize::new(2).unwrap()).unwrap();
     let pool = owner.handle();
