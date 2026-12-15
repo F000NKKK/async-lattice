@@ -239,3 +239,13 @@ cargo run --release -p async-lattice --features native --example native_modes_be
 The example rotates mode order, checks results, and reports medians and
 p10–p90 across 11 samples without counting runtime startup. It does not
 benchmark DNS resolvers or TUN/TAP throughput.
+
+### Asynchronous memory leases (unreleased)
+
+Enable `materia-pool` to use `async_lattice::memory::AsyncSlabPool` with
+an explicitly sized Mem Materia slab. `borrow().await` retains a borrowed
+slot without a per-lease reference-count increment; `acquire().await`
+returns an independently movable owner. Both use the same FIFO admission
+and release storage before waking a waiter. There is no timer, worker,
+fallback allocation or packet copy. Materia initializes slot bytes at
+checkout; contention and initialization costs have not been benchmarked.

@@ -175,3 +175,17 @@ then verifies completion and shutdown reclaim the same bounded capacity.
 A separate worker test splits one pool lease into shared immutable ranges,
 cancels one owning task, and checks that the other keeps the slot reserved
 until its own completion. Both views keep their original byte addresses.
+
+## Shared asynchronous slab admission
+
+The facade's opt-in `materia-pool` feature composes the existing canonical
+Materia native slab and core FIFO semaphore, without changing the core or
+platform dependency boundary. One permit accounts for one slot. The pool
+creates and exclusively manages its slab; a short checkout lock prevents
+concurrent claims from missing a moving free bitmap bit. It is never held
+across suspension. The borrowed lease increments neither owner count;
+independent leases retain both metadata owners. Field drop order returns
+the slot before the permit wakes a waiter. Protocol and tunnel crates
+consume this common policy rather than implementing a second async pool.
+The published dependency remains canonical until downstream migration can
+be coordinated; no new release is implied.

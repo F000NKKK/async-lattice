@@ -85,8 +85,14 @@ fn cancelled_head_does_not_strand_capacity() {
 #[test]
 fn rejects_empty_storage_and_bounds_live_owners() {
     let layout = Layout::from_size_align(64, 64).unwrap();
-    assert!(matches!(AsyncSlabPool::new(layout, 0), Err(PoolError::InvalidLayout)));
-    assert!(matches!(AsyncSlabPool::new(Layout::from_size_align(0, 1).unwrap(), 1), Err(PoolError::InvalidLayout)));
+    assert!(matches!(
+        AsyncSlabPool::new(layout, 0),
+        Err(PoolError::InvalidLayout)
+    ));
+    assert!(matches!(
+        AsyncSlabPool::new(Layout::from_size_align(0, 1).unwrap(), 1),
+        Err(PoolError::InvalidLayout)
+    ));
     let pool = pool(2);
     let a = pool.try_borrow().unwrap();
     let b = pool.try_acquire().unwrap();

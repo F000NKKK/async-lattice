@@ -15,12 +15,13 @@ Release 0.2.0; see [CHANGELOG.md](CHANGELOG.md) for release history.
 | async-lattice-backend-linux | epoll/eventfd provider | backend-native (Linux) |
 | async-lattice-backend-darwin | kqueue/EVFILT_USER provider | backend-native (macOS) |
 | async-lattice-backend-windows | Winsock WSAPoll provider | backend-native (Windows) |
-| async-lattice | Public facade and feature selection | core, platform, optional target backend |
+| async-lattice | Public facade and feature selection | core, platform, optional target backend and Materia slab |
 
 The native implementation may depend on target-specific system bindings.
 Portable core/platform must not depend on providers, the facade or protocols.
 The facade's default feature set is empty; `native` enables the platform
-selectors, and `test-support` forwards to the core test helpers.
+selectors, `materia-pool` enables shared async slab admission, and
+`test-support` forwards to the core test helpers.
 
 ## Repository documents
 

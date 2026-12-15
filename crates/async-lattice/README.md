@@ -30,3 +30,13 @@ async-lattice = "0.2.0"
 - [Changelog](https://github.com/F000NKKK/async-lattice/blob/main/CHANGELOG.md)
 
 Licensed under [MPL-2.0](https://github.com/F000NKKK/async-lattice/blob/main/LICENSE).
+
+### Asynchronous memory leases (unreleased)
+
+Enable `materia-pool` to use `async_lattice::memory::AsyncSlabPool` with
+an explicitly sized Mem Materia slab. `borrow().await` retains a borrowed
+slot without a per-lease reference-count increment; `acquire().await`
+returns an independently movable owner. Both use the same FIFO admission
+and release storage before waking a waiter. There is no timer, worker,
+fallback allocation or packet copy. Materia initializes slot bytes at
+checkout; contention and initialization costs have not been benchmarked.
