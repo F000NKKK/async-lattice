@@ -12,6 +12,7 @@ use std::os::fd::{AsFd, AsRawFd};
 #[cfg(windows)]
 use std::os::windows::io::AsSocket;
 
+use async_lattice_core::runtime::waker::wake_guarded;
 use async_lattice_platform::readiness::Interest;
 
 use crate::{
@@ -104,7 +105,7 @@ impl Inner {
                 return count;
             };
             count += 1;
-            waker.wake();
+            wake_guarded(waker);
         }
     }
 
@@ -274,5 +275,49 @@ impl Wake for Inner {
 
     fn wake_by_ref(self: &Arc<Self>) {
         self.poller.wake();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct TimerWake {
+        wakes: Arc<AtomicUsize>,
+        panics: bool,
+    }
+
+    impl Wake for TimerWake {
+        fn wake(self: Arc<Self>) {
+            self.wakes.fetch_add(1, Ordering::SeqCst);
+            assert!(!self.panics, "timer consumer panicked");
+        }
+    }
+
+    #[test]
+    fn panicking_timer_waker_does_not_skip_other_due_timers() {
+        let reactor = Reactor::new().unwrap();
+        let bad = Arc::new(AtomicUsize::new(0));
+        let good = Arc::new(AtomicUsize::new(0));
+        let deadline = Instant::now();
+        {
+            // Install two already-due timers without relying on real sleeps.
+            let mut state = reactor.0.lock();
+            for (token, wakes, panics) in [(0, &bad, true), (1, &good, false)] {
+                state.timers.insert(
+                    (deadline, token),
+                    Waker::from(Arc::new(TimerWake {
+                        wakes: Arc::clone(wakes),
+                        panics,
+                    })),
+                );
+            }
+        }
+
+        assert_eq!(reactor.wait(Duration::ZERO).unwrap(), 2);
+        assert_eq!(bad.load(Ordering::SeqCst), 1);
+        assert_eq!(good.load(Ordering::SeqCst), 1);
+        assert_eq!(reactor.wait(Duration::ZERO).unwrap(), 0);
     }
 }

@@ -103,8 +103,12 @@ pub(crate) fn drop_panic_payload_guarded(mut payload: Box<dyn Any + Send>) {
     std::mem::forget(payload);
 }
 
-/// Invokes a foreign waker without propagating its panic.
-pub(crate) fn wake_guarded(waker: Waker) {
+/// Consumes and invokes a foreign waker without propagating an unwind panic.
+///
+/// Drivers can use this to continue dispatching independent notifications
+/// after one consumer panics. Call it outside any lock that the callback
+/// could acquire. This does not suppress the process's panic hook.
+pub fn wake_guarded(waker: Waker) {
     isolate(move || waker.wake());
 }
 
