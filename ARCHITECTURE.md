@@ -152,3 +152,18 @@ updated declaration and resolved graph checks, and coordinated dependency
 revisions are required before changing the core manifest or re-exporting
 these types. Test the complete native feature matrix and downstream packages.
 Do not publish or remove existing implementations as part of this proposal.
+
+### Disposable migration compilation probe
+
+The separate [Materia migration workflow](.github/workflows/materia-probe.yml)
+checks out a fixed Materia revision and runs
+`scripts/probe_materia_migration.py` against a temporary copy of Async.
+It replaces the six memory definitions with direct re-exports, adds a path
+dependency only in the temporary manifest, retains all existing I/O tests
+(except six assertions/locals tied to the old private descriptor layout),
+and adds a type-identity and Send/Sync probe. It runs workspace check and
+all-feature tests on Linux at Rust 1.100, then Materia core tests. The
+production checkout is checked for modifications. No production dependency,
+lockfile, feature contract or release gate changes. This is not a registry
+packaging or downstream compatibility test; macOS/Windows and coordinated
+publication are still separate gates.
