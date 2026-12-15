@@ -129,7 +129,7 @@ impl Tasks {
         })
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "test-support"))]
     pub(super) fn slot_count(&self) -> usize {
         self.slots.len()
     }

@@ -114,5 +114,5 @@ jobs:
         with:
           components: miri
       - run: cargo miri setup
-      - run: cargo miri test -p async-lattice-core --features test-support runtime::scheduler::tests
+      - run: cargo miri test -p async-lattice-core --features test-support runtime::scheduler
       - run: cargo miri test -p async-lattice-core --features test-support runtime::waiters

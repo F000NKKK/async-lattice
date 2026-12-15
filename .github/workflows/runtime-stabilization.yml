@@ -15,7 +15,7 @@ jobs:
         with:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test -p async-lattice-core --all-features runtime::scheduler::tests
+      - run: cargo test -p async-lattice-core --all-features runtime::scheduler
       - run: cargo test -p async-lattice-core --all-features runtime::waiters
       - name: Build identical workloads on original, stable and candidate revisions
         shell: bash
