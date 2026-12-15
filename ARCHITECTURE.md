@@ -112,6 +112,11 @@ cryptographic implementation already provides zero-copy I/O.
 - Limits and backpressure follow storage ownership, including cancellation
   and partial I/O. No borrowed view may outlive its allocation.
 
+A full nonempty `SegmentedBuffer::split_to` transfers the existing descriptor
+queue and original storage owners rather than rebuilding the queue. A zero
+request leaves the source unchanged. Borrowed `chunks` retains its exact
+remaining segment count without materializing payload bytes.
+
 Migration is incremental: unify revision pins across dependent repositories,
 then introduce owned-buffer I/O and pooled receive paths, integrate stream
 and packet codecs, and migrate HTTP/DNS/QUIC message ownership. Keep existing
