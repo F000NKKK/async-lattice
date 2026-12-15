@@ -88,6 +88,11 @@ pool is provided. A Windows IOCP completion backend remains a future extension.
 > **Status:** `0.1` is the initial development line and is not yet published
 > to crates.io. See [CHANGELOG.md](CHANGELOG.md) for the current state.
 
+To verify the core and platform archives before publication, run
+`python3 scripts/check_packages.py` (Python 3.11+). The check uses the
+locked Materia Git revision locally without changing published dependency
+metadata. A crates.io release still requires publishing Materia first.
+
 ## 🌟 Key Features
 
 ### Executor Contract

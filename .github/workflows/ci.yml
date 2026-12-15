@@ -102,7 +102,5 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: cargo package --list
         run: cargo package --list --workspace --allow-dirty
-      - name: Package independent core and platform crates
-        # Facade and backend publication requires the coordinated release
-        # of these foundational crates first.
-        run: cargo package -p async-lattice-core -p async-lattice-platform --allow-dirty
+      - name: Verify development packages with the locked Materia source
+        run: python3 scripts/check_packages.py
