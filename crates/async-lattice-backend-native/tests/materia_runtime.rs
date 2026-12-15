@@ -17,7 +17,7 @@ use async_lattice_core::{
     io::SharedBuffer,
     runtime::oneshot,
 };
-use mem_materia_backend_native::{SlabPool, PoolError, PoolLease};
+use mem_materia_backend_native::{PoolError, PoolLease, SlabPool};
 
 #[test]
 fn runtime_reclaims_owned_slab_leases_after_poll_and_shutdown() {
