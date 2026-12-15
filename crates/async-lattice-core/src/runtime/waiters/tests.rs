@@ -9,6 +9,15 @@ use std::{
     task::Wake,
 };
 
+impl WaiterRegistry {
+    fn first_free(&self) -> Option<usize> {
+        if self.live == self.waiters.len() {
+            return None;
+        }
+        self.free_slots.first(self.next_free)
+    }
+}
+
 #[derive(Default)]
 struct Counter(AtomicUsize);
 

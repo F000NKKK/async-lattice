@@ -46,15 +46,6 @@ impl WaiterRegistry {
         self.free_slots.remove(idx);
     }
 
-    #[cfg(test)]
-    #[inline]
-    fn first_free(&self) -> Option<usize> {
-        if self.live == self.waiters.len() {
-            return None;
-        }
-        self.free_slots.first(self.next_free)
-    }
-
     fn reset_free(&mut self) {
         self.free_slots.clear();
         self.next_free = 0;
