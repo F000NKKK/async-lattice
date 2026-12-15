@@ -5,7 +5,7 @@ name: CI
 
 on:
   push:
-    branches: [main, arch/capability-provider, integration/runtime-stabilization]
+    branches: [main, arch/capability-provider, integration/runtime-stabilization, perf/scheduler-generational-slots]
   pull_request:
 
 permissions:

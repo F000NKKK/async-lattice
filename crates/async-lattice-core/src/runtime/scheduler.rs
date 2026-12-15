@@ -4,7 +4,7 @@
 //! destroyed by the owner; cancellation merely queues cleanup.
 
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::VecDeque,
     future::Future,
     panic::{AssertUnwindSafe, catch_unwind},
     sync::{
@@ -17,6 +17,10 @@ use std::{
 use crate::executor::{BackgroundTask, BoxTask, TaskSpawner};
 
 use super::waker::{drop_panic_payload_guarded, isolate, wake_ref_guarded};
+
+#[path = "scheduler/slots.rs"]
+mod slots;
+use slots::{TaskId, Tasks};
 
 const ACTIVE: u8 = 0;
 const COMPLETED: u8 = 1;
@@ -37,7 +41,7 @@ pub enum TaskStatus {
 }
 
 struct Signal {
-    id: u64,
+    id: TaskId,
     queue: Weak<Queue>,
     status: AtomicU8,
     // True means a ready entry exists or a producer owns its publication.
@@ -80,16 +84,11 @@ struct Work {
     future: BoxTask,
 }
 
-struct Entry {
-    work: Option<Work>,
-}
-
 #[derive(Default)]
 struct State {
-    next: u64,
     closed: bool,
-    tasks: HashMap<u64, Entry>,
-    ready: VecDeque<u64>,
+    tasks: Tasks,
+    ready: VecDeque<TaskId>,
 }
 
 struct Queue {
@@ -102,11 +101,11 @@ impl Queue {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn enqueue(&self, id: u64) {
+    fn enqueue(&self, id: TaskId) {
         let mut state = self.lock();
         // The producer that changed queued from false to true owns this
         // insertion. A task may have completed before it acquired the lock.
-        if !state.tasks.contains_key(&id) {
+        if !state.tasks.contains(id) {
             return;
         }
         let wake = state.ready.is_empty();
@@ -162,21 +161,18 @@ impl Spawner {
         if let Some(queue) = self.0.upgrade() {
             let mut state = queue.lock();
             if !state.closed {
-                let id = state.next;
-                state.next = id.checked_add(1).expect("task ID space exhausted");
+                let id = state.tasks.reserve();
                 let signal = Arc::new(Signal {
                     id,
                     queue: Arc::downgrade(&queue),
                     status: AtomicU8::new(ACTIVE),
                     queued: AtomicBool::new(true),
                 });
-                state.tasks.insert(
+                state.tasks.restore(
                     id,
-                    Entry {
-                        work: Some(Work {
-                            signal: Arc::clone(&signal),
-                            future,
-                        }),
+                    Work {
+                        signal: Arc::clone(&signal),
+                        future,
                     },
                 );
                 let wake = state.ready.is_empty();
@@ -191,7 +187,7 @@ impl Spawner {
         // No driver can own this task. Destroy it outside scheduler locks.
         isolate(move || drop(future));
         TaskHandle(Arc::new(Signal {
-            id: 0,
+            id: TaskId::INVALID,
             queue: Weak::new(),
             status: AtomicU8::new(CANCELLED),
             queued: AtomicBool::new(false),
@@ -244,22 +240,14 @@ impl Scheduler {
             let Some(id) = state.ready.pop_front() else {
                 break;
             };
-            let work = state
-                .tasks
-                .get_mut(&id)
-                .map(|entry| entry.work.take().expect("single driver owns task"));
+            let work = state.tasks.take(id);
             drop(state);
             count += 1;
             let Some(mut work) = work else {
                 continue;
             };
             if Self::poll_work(&mut work) {
-                self.0
-                    .lock()
-                    .tasks
-                    .get_mut(&id)
-                    .expect("driver owns task")
-                    .work = Some(work);
+                self.0.lock().tasks.restore(id, work);
             } else {
                 self.remove_finished(id, work);
             }
@@ -287,9 +275,8 @@ impl Scheduler {
     }
 
     #[inline]
-    fn remove_finished(&self, id: u64, work: Work) {
-        let entry = self.0.lock().tasks.remove(&id);
-        drop(entry);
+    fn remove_finished(&self, id: TaskId, work: Work) {
+        self.0.lock().tasks.release(id);
         isolate(move || drop(work));
     }
 
@@ -303,13 +290,11 @@ impl Scheduler {
             state.ready.clear();
             std::mem::take(&mut state.tasks)
         };
-        for work in tasks.values().filter_map(|entry| entry.work.as_ref()) {
+        for work in tasks.owned() {
             work.signal.finish(CANCELLED);
         }
-        for entry in tasks.into_values() {
-            if let Some(work) = entry.work {
-                isolate(move || drop(work));
-            }
+        for work in tasks.into_owned() {
+            isolate(move || drop(work));
         }
     }
 }
