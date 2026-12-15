@@ -47,6 +47,8 @@ decision record `DL-A-36` / ADR-0034).
 ## Useful commands
 
 ```sh
+python3 scripts/check_architecture.py --self-test
+python3 scripts/check_architecture.py
 cargo fmt --all -- --check
 cargo check --workspace
 cargo test --workspace --all-features
