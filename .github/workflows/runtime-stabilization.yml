@@ -1,10 +1,11 @@
-name: Scheduler generational slot comparison
+name: Runtime stabilization comparison
 on:
   push:
     branches: [main, 'perf/**']
     paths:
       - 'crates/async-lattice-core/src/runtime/**'
       - 'crates/async-lattice-core/examples/scheduler_owner_bench.rs'
+      - 'crates/async-lattice-core/examples/waiter_index_bench.rs'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/runtime-stabilization.yml'
@@ -32,7 +33,7 @@ jobs:
           { git rev-parse HEAD; rustc -Vv; lscpu; } > bench-results/environment.txt
           git worktree add --detach "$RUNNER_TEMP/runtime-base" c3a3438cb859dba8a107cbd1ba4b4fb11a1ea5fa
           git worktree add --detach "$RUNNER_TEMP/runtime-stable" 636f8c12c55ad4677e1c87b22d6a7429737c59f8
-          for example in scheduler_owner_bench; do
+          for example in scheduler_owner_bench waiter_index_bench; do
             cp crates/async-lattice-core/examples/$example.rs "$RUNNER_TEMP/runtime-base/crates/async-lattice-core/examples/"
             (cd "$RUNNER_TEMP/runtime-base" && cargo build --release -p async-lattice-core --example "$example")
             cp "$RUNNER_TEMP/runtime-base/target/release/examples/$example" "$RUNNER_TEMP/runtime-bin/$example-base"
@@ -47,7 +48,7 @@ jobs:
         run: |
           set -euo pipefail
           variants=(base stable integrated)
-          for example in scheduler_owner_bench; do
+          for example in scheduler_owner_bench waiter_index_bench; do
             for i in {0..6}; do
               for ((j=0; j<3; j++)); do
                 variant=${variants[$(((i+j)%3))]}
@@ -60,7 +61,7 @@ jobs:
           import statistics
           from pathlib import Path
           folder = Path('bench-results')
-          for example in ('scheduler_owner_bench',):
+          for example in ('scheduler_owner_bench', 'waiter_index_bench'):
               data = {}
               for variant in ('base', 'stable', 'integrated'):
                   for i in range(7):
