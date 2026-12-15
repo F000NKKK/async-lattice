@@ -5,7 +5,7 @@ name: CI
 
 on:
   push:
-    branches: [main, arch/capability-provider, integration/runtime-stabilization]
+    branches: [main, arch/capability-provider, integration/runtime-stabilization, perf/scheduler-generational-slots]
   pull_request:
 
 permissions:
@@ -114,5 +114,5 @@ jobs:
         with:
           components: miri
       - run: cargo miri setup
-      - run: cargo miri test -p async-lattice-core --features test-support runtime::scheduler::tests
+      - run: cargo miri test -p async-lattice-core --features test-support runtime::scheduler
       - run: cargo miri test -p async-lattice-core --features test-support runtime::waiters

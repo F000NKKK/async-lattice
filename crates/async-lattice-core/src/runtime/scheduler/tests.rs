@@ -610,3 +610,45 @@ fn moving_poll_owner_does_not_retain_an_extra_signal_reference() {
     drop(stale);
     assert_eq!(Arc::strong_count(&task.0), 1);
 }
+
+#[test]
+fn reused_slot_rejects_delayed_publication_and_stale_fifo_entry() {
+    let mut scheduler = Scheduler::new(Waker::noop().clone());
+    let first = scheduler.spawner().spawn_task(std::future::poll_fn(|cx| {
+        cx.waker().wake_by_ref();
+        Poll::Ready(())
+    }));
+    let old = first.0.id;
+    assert_eq!(scheduler.run_ready(1), 1);
+    assert_eq!(first.status(), TaskStatus::Completed);
+    assert_eq!(scheduler.task_count(), 0);
+
+    let second = scheduler.spawner().spawn_task(std::future::pending());
+    assert_ne!(old, second.0.id);
+    assert!(old.same_slot(second.0.id));
+    // A previous generation's queued entry consumes budget, but cannot poll
+    // the new task. A delayed producer also cannot enqueue the old ID.
+    scheduler.0.enqueue(old);
+    assert_eq!(scheduler.run_ready(1), 1);
+    assert_eq!(scheduler.task_count(), 1);
+    assert!(scheduler.has_ready());
+    assert_eq!(scheduler.run_ready(1), 1);
+    assert!(!scheduler.has_ready());
+    scheduler.0.enqueue(old);
+    assert!(!scheduler.has_ready());
+    second.cancel();
+    assert_eq!(scheduler.run_ready(1), 1);
+    assert_eq!(scheduler.task_count(), 0);
+}
+
+#[test]
+fn task_slots_reuse_storage_under_churn() {
+    let mut scheduler = Scheduler::new(Waker::noop().clone());
+    for _ in 0..256 {
+        let handle = scheduler.spawner().spawn_task(async {});
+        assert_eq!(scheduler.run_ready(1), 1);
+        assert_eq!(handle.status(), TaskStatus::Completed);
+        assert_eq!(scheduler.task_count(), 0);
+    }
+    assert_eq!(scheduler.0.lock().tasks.slot_count(), 1);
+}

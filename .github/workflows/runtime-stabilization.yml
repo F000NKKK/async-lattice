@@ -1,7 +1,7 @@
-name: Runtime stabilization paired benchmark
+name: Scheduler generational slot comparison
 on:
   push:
-    branches: [integration/runtime-stabilization]
+    branches: [perf/scheduler-generational-slots]
 permissions:
   contents: read
 env:
@@ -15,19 +15,23 @@ jobs:
         with:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test -p async-lattice-core --all-features runtime::scheduler::tests
+      - run: cargo test -p async-lattice-core --all-features runtime::scheduler
       - run: cargo test -p async-lattice-core --all-features runtime::waiters
-      - name: Build identical workloads on current main and integrated revision
+      - name: Build identical workloads on original, stable and candidate revisions
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p bench-results "$RUNNER_TEMP/runtime-bin"
           { git rev-parse HEAD; rustc -Vv; lscpu; } > bench-results/environment.txt
           git worktree add --detach "$RUNNER_TEMP/runtime-base" c3a3438cb859dba8a107cbd1ba4b4fb11a1ea5fa
-          for example in scheduler_owner_bench waiter_index_bench; do
+          git worktree add --detach "$RUNNER_TEMP/runtime-stable" 636f8c12c55ad4677e1c87b22d6a7429737c59f8
+          for example in scheduler_owner_bench; do
             cp crates/async-lattice-core/examples/$example.rs "$RUNNER_TEMP/runtime-base/crates/async-lattice-core/examples/"
             (cd "$RUNNER_TEMP/runtime-base" && cargo build --release -p async-lattice-core --example "$example")
             cp "$RUNNER_TEMP/runtime-base/target/release/examples/$example" "$RUNNER_TEMP/runtime-bin/$example-base"
+            cp crates/async-lattice-core/examples/$example.rs "$RUNNER_TEMP/runtime-stable/crates/async-lattice-core/examples/"
+            (cd "$RUNNER_TEMP/runtime-stable" && cargo build --release -p async-lattice-core --example "$example")
+            cp "$RUNNER_TEMP/runtime-stable/target/release/examples/$example" "$RUNNER_TEMP/runtime-bin/$example-stable"
             cargo build --release -p async-lattice-core --example "$example"
             cp "target/release/examples/$example" "$RUNNER_TEMP/runtime-bin/$example-integrated"
           done
@@ -35,11 +39,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          variants=(base integrated)
-          for example in scheduler_owner_bench waiter_index_bench; do
+          variants=(base stable integrated)
+          for example in scheduler_owner_bench; do
             for i in {0..6}; do
-              for ((j=0; j<2; j++)); do
-                variant=${variants[$(((i+j)%2))]}
+              for ((j=0; j<3; j++)); do
+                variant=${variants[$(((i+j)%3))]}
                 "$RUNNER_TEMP/runtime-bin/$example-$variant" > "bench-results/$example-$variant-$i.csv"
               done
             done
@@ -49,22 +53,22 @@ jobs:
           import statistics
           from pathlib import Path
           folder = Path('bench-results')
-          for example in ('scheduler_owner_bench', 'waiter_index_bench'):
+          for example in ('scheduler_owner_bench',):
               data = {}
-              for variant in ('base', 'integrated'):
+              for variant in ('base', 'stable', 'integrated'):
                   for i in range(7):
                       with (folder / f'{example}-{variant}-{i}.csv').open() as source:
                           for row in csv.DictReader(source):
                               data.setdefault((variant, row['case']), []).append(row)
               with (folder / f'{example}-summary.csv').open('w') as output:
                   writer = csv.writer(output)
-                  writer.writerow(['case','base_ns','integrated_ns','speedup','base_alloc','integrated_alloc','base_bytes','integrated_bytes'])
+                  writer.writerow(['case','base_ns','stable_ns','candidate_ns','speedup_vs_stable','base_alloc','stable_alloc','candidate_alloc','base_bytes','stable_bytes','candidate_bytes'])
                   for case in sorted({key[1] for key in data}):
-                      rows = [data[variant, case] for variant in ('base', 'integrated')]
+                      rows = [data[variant, case] for variant in ('base', 'stable', 'integrated')]
                       assert all(len(samples) == 7 for samples in rows)
-                      a,b = [statistics.median(float(row['median_ns_per_op']) for row in samples) for samples in rows]
+                      a,b,c = [statistics.median(float(row['median_ns_per_op']) for row in samples) for samples in rows]
                       counters = [max(int(row[key]) for row in samples) for key in ('alloc_calls','requested_bytes') for samples in rows]
-                      writer.writerow([case,f'{a:.3f}',f'{b:.3f}',f'{a/b:.3f}',*counters])
+                      writer.writerow([case,f'{a:.3f}',f'{b:.3f}',f'{c:.3f}',f'{b/c:.3f}',*counters])
               print(example)
               print((folder / f'{example}-summary.csv').read_text())
           PY
