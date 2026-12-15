@@ -5,7 +5,7 @@ use std::{
     task::{Context, Poll},
 };
 
-use async_lattice_core::runtime::waiters::drop_guarded;
+use async_lattice_core::{io::OwnedBuffer, runtime::waiters::drop_guarded};
 use async_lattice_platform::readiness::{Interest, ReadySource, retry_io};
 
 use crate::Reactor;
@@ -53,6 +53,41 @@ impl<T: Send + Sync> Registered<T> {
         mut operation: impl FnMut(&T) -> io::Result<R>,
     ) -> io::Result<R> {
         retry_io(self, Interest::Read, || operation(&self.source)).await
+    }
+
+    /// Reads into caller-owned initialized storage and returns its received prefix.
+    ///
+    /// The nonblocking operation receives the full mutable destination and returns
+    /// the byte count plus any metadata, such as a datagram's sender. The owner
+    /// must expose the same bytes via `AsRef` and `AsMut`. Empty destinations are
+    /// rejected, but a successful zero-byte read returns an empty view.
+    ///
+    /// On success the same storage is returned without a user-space copy. On
+    /// error or cancellation the owner is dropped, so a lease can rejoin its pool.
+    pub async fn read_owned<B, R>(
+        &self,
+        mut owner: B,
+        mut operation: impl FnMut(&T, &mut [u8]) -> io::Result<(usize, R)>,
+    ) -> io::Result<(OwnedBuffer<B>, R)>
+    where
+        B: AsRef<[u8]> + AsMut<[u8]> + Send,
+    {
+        let capacity = owner.as_mut().len();
+        if capacity == 0 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+
+        let (count, metadata) = self
+            .read_with(|source| operation(source, owner.as_mut()))
+            .await?;
+        if count > capacity {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let mut received = OwnedBuffer::new(owner);
+        received
+            .retain(0..count)
+            .map_err(|_| io::ErrorKind::InvalidData)?;
+        Ok((received, metadata))
     }
 
     /// Retries a nonblocking write on readiness.
@@ -177,3 +212,6 @@ impl<T> Drop for Waiter<'_, T> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

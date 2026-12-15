@@ -1,0 +1,116 @@
+use std::{
+    future::Future,
+    io,
+    net::UdpSocket,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    task::{Context, Waker},
+    time::{Duration, Instant},
+};
+
+use crate::Runtime;
+
+struct Owner {
+    bytes: Box<[u8]>,
+    drops: Arc<AtomicUsize>,
+}
+
+impl AsRef<[u8]> for Owner {
+    fn as_ref(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
+impl AsMut<[u8]> for Owner {
+    fn as_mut(&mut self) -> &mut [u8] {
+        &mut self.bytes
+    }
+}
+
+impl Drop for Owner {
+    fn drop(&mut self) {
+        self.drops.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+fn owner(drops: &Arc<AtomicUsize>) -> Owner {
+    Owner {
+        bytes: vec![0xAA; 16].into_boxed_slice(),
+        drops: Arc::clone(drops),
+    }
+}
+
+#[test]
+fn owned_read_returns_the_original_storage_with_only_the_received_prefix() {
+    let mut runtime = Runtime::new().unwrap();
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let address = socket.local_addr().unwrap();
+    socket.set_nonblocking(true).unwrap();
+    let source = runtime.handle().reactor().register(socket).unwrap();
+    let sender = UdpSocket::bind("127.0.0.1:0").unwrap();
+    sender.send_to(b"packet", address).unwrap();
+    let drops = Arc::new(AtomicUsize::new(0));
+    let input = owner(&drops);
+    let allocation = input.bytes.as_ptr();
+    let (result, peer) = runtime
+        .block_on_until(
+            Instant::now() + Duration::from_secs(2),
+            source.read_owned(input, UdpSocket::recv_from),
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(peer, sender.local_addr().unwrap());
+    assert_eq!(result.as_ref(), b"packet");
+    assert_eq!(result.as_ref().as_ptr(), allocation);
+    assert_eq!(drops.load(Ordering::Relaxed), 0);
+    drop(result);
+    assert_eq!(drops.load(Ordering::Relaxed), 1);
+
+    // Empty datagrams are legitimate and must not expose old bytes.
+    sender.send_to(b"", address).unwrap();
+    let (result, _) = runtime
+        .block_on_until(
+            Instant::now() + Duration::from_secs(2),
+            source.read_owned(owner(&drops), UdpSocket::recv_from),
+        )
+        .unwrap()
+        .unwrap();
+    assert!(result.as_ref().is_empty());
+}
+
+#[test]
+fn cancellation_and_invalid_progress_return_the_owner_exactly_once() {
+    let mut runtime = Runtime::new().unwrap();
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    socket.set_nonblocking(true).unwrap();
+    let source = runtime.handle().reactor().register(socket).unwrap();
+    let drops = Arc::new(AtomicUsize::new(0));
+
+    for expected in [1, 2] {
+        {
+            let mut receive =
+                std::pin::pin!(source.read_owned(owner(&drops), UdpSocket::recv_from));
+            assert!(
+                receive
+                    .as_mut()
+                    .poll(&mut Context::from_waker(Waker::noop()))
+                    .is_pending()
+            );
+            assert_eq!(drops.load(Ordering::Relaxed), expected - 1);
+        }
+        assert_eq!(drops.load(Ordering::Relaxed), expected);
+    }
+    let Err(error) = runtime
+        .block_on_until(
+            Instant::now() + Duration::from_secs(2),
+            source.read_owned(owner(&drops), |_, bytes| Ok((bytes.len() + 1, ()))),
+        )
+        .unwrap()
+    else {
+        panic!("adapter must not report bytes outside the destination");
+    };
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    assert_eq!(drops.load(Ordering::Relaxed), 3);
+}
