@@ -123,3 +123,32 @@ and packet codecs, and migrate HTTP/DNS/QUIC message ownership. Keep existing
 APIs as compatibility adapters until the new path is verified. Measure
 allocation counts, copied bytes, throughput and latency; pointer-identity
 and lease-release tests guard the unchanged-byte handoff.
+
+## Proposed canonical memory migration — not yet adopted
+
+Materia owns generic byte storage and range algorithms. The intended mapping
+is a direct re-export, not a second wrapper implementation:
+
+| Existing Async name | Materia Core name |
+| --- | --- |
+| OwnedBuffer | Buffer |
+| SharedBuffer | SharedBuffer |
+| BufferSegment | Segment |
+| SegmentedBuffer | BufferChain |
+| BufferCursor | Cursor |
+| BufferRangeError | RangeError |
+
+Before adoption, verify Materia's compatibility tests, including exact chunk
+counts, zero-length operations and owner recovery; compile actual downstream
+uses and evaluate changed type identity, auto traits, opaque iterator traits,
+Debug and Display text. Error messages and internal layout are not identical.
+Review any compatibility impact rather than silently relabeling it.
+
+The current Async core zero-dependency contract and package CI gate remain
+in force. The proposed exception is one canonical dependency on
+mem-materia-core, with no scheduler or platform dependency. An accepted
+architecture decision, verified package availability/publication order,
+updated declaration and resolved graph checks, and coordinated dependency
+revisions are required before changing the core manifest or re-exporting
+these types. Test the complete native feature matrix and downstream packages.
+Do not publish or remove existing implementations as part of this proposal.
