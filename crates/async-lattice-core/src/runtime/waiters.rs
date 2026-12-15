@@ -92,7 +92,7 @@ impl WaiterRegistry {
         let free = if self.live == self.waiters.len() {
             None
         } else {
-            self.free_slots.take_first(self.next_free)
+            self.free_slots.take_first::<false>(self.next_free)
         };
         let idx = match free {
             Some(idx) => {

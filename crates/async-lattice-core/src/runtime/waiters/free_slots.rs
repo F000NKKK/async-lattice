@@ -151,12 +151,20 @@ impl FreeSlots {
     }
 
     // Consume a vacancy in the same word lookup used to discover it.
-    // Keep the hierarchy search as the gap path.
+    // MASK_CURSOR=false requires every slot below cursor to be occupied.
+    // The registry maintains that invariant across registration and removal.
+    // The masked variant remains available to exercise arbitrary cursors
+    // against the ordered reference model in tests.
     #[inline]
-    pub(super) fn take_first(&mut self, cursor: usize) -> Option<usize> {
+    pub(super) fn take_first<const MASK_CURSOR: bool>(&mut self, cursor: usize) -> Option<usize> {
         let word = cursor / BITS;
-        let mask = usize::MAX << (cursor % BITS);
+        let mask = if MASK_CURSOR {
+            usize::MAX << (cursor % BITS)
+        } else {
+            usize::MAX
+        };
         if word == 0 {
+            debug_assert!(MASK_CURSOR || self.first & !(usize::MAX << (cursor % BITS)) == 0);
             let available = self.first & mask;
             if available != 0 {
                 let bit = available.trailing_zeros() as usize;
@@ -165,6 +173,13 @@ impl FreeSlots {
             }
         }
         if self.spill.is_empty() {
+            debug_assert!(
+                MASK_CURSOR
+                    || self.lone_bits == 0
+                    || self.lone_word > word
+                    || (self.lone_word == word
+                        && self.lone_bits & !(usize::MAX << (cursor % BITS)) == 0)
+            );
             if self.lone_bits == 0 || self.lone_word < word {
                 return None;
             }
@@ -183,6 +198,7 @@ impl FreeSlots {
         if word != 0 {
             let (base, position, summary_bit) = Self::position(word);
             let value = self.spill.get_mut(position)?;
+            debug_assert!(MASK_CURSOR || *value & !(usize::MAX << (cursor % BITS)) == 0);
             let available = *value & mask;
             if available != 0 {
                 let bit = available.trailing_zeros() as usize;
@@ -373,17 +389,17 @@ mod tests {
             (0, BITS),
             (0, boundary),
         ] {
-            assert_eq!(free.take_first(cursor), Some(expected));
+            assert_eq!(free.take_first::<true>(cursor), Some(expected));
         }
-        assert_eq!(free.take_first(0), None);
+        assert_eq!(free.take_first::<true>(0), None);
         assert!(free.is_empty());
 
         free.clear();
         free.insert(boundary);
         free.insert(boundary + 2);
-        assert_eq!(free.take_first(boundary + 1), Some(boundary + 2));
-        assert_eq!(free.take_first(boundary + 1), None);
-        assert_eq!(free.take_first(0), Some(boundary));
+        assert_eq!(free.take_first::<true>(boundary + 1), Some(boundary + 2));
+        assert_eq!(free.take_first::<true>(boundary + 1), None);
+        assert_eq!(free.take_first::<true>(0), Some(boundary));
         assert!(free.is_empty());
     }
 
@@ -394,11 +410,11 @@ mod tests {
         for index in [BITS + 1, far, far + BITS - 1, far + BITS] {
             free.insert(index);
         }
-        assert_eq!(free.take_first(BITS + 2), Some(far));
-        assert_eq!(free.take_first(far + 1), Some(far + BITS - 1));
-        assert_eq!(free.take_first(far + 1), Some(far + BITS));
-        assert_eq!(free.take_first(far), None);
-        assert_eq!(free.take_first(0), Some(BITS + 1));
+        assert_eq!(free.take_first::<true>(BITS + 2), Some(far));
+        assert_eq!(free.take_first::<true>(far + 1), Some(far + BITS - 1));
+        assert_eq!(free.take_first::<true>(far + 1), Some(far + BITS));
+        assert_eq!(free.take_first::<true>(far), None);
+        assert_eq!(free.take_first::<true>(0), Some(BITS + 1));
         assert!(free.is_empty());
     }
 
@@ -426,7 +442,15 @@ mod tests {
             }
             if step % 7 == 0 {
                 let expected = reference.range(cursor..).next().copied();
-                assert_eq!(free.take_first(cursor), expected);
+                assert_eq!(free.take_first::<true>(cursor), expected);
+                if let Some(index) = expected {
+                    reference.remove(&index);
+                }
+            }
+            if step % 11 == 0 {
+                let expected = reference.first().copied();
+                let lower = expected.map_or(cursor, |first| cursor.min(first));
+                assert_eq!(free.take_first::<false>(lower), expected);
                 if let Some(index) = expected {
                     reference.remove(&index);
                 }
