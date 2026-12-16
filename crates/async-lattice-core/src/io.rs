@@ -7,6 +7,23 @@ pub use mem_materia_core::{
     RangeError as BufferRangeError, Segment as BufferSegment, SharedBuffer,
 };
 
+/// A provider reported more bytes than the operation permitted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InvalidIoCount {
+    /// Maximum permitted byte count.
+    pub limit: usize,
+    /// Byte count reported by the provider.
+    pub actual: usize,
+}
+
+impl std::fmt::Display for InvalidIoCount {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "invalid I/O count: limit {}, got {}", self.limit, self.actual)
+    }
+}
+
+impl std::error::Error for InvalidIoCount {}
+
 /// An asynchronous byte reader which can append to existing owned storage.
 ///
 /// The adapter must append exactly the returned number of bytes, preserve
@@ -63,7 +80,7 @@ pub async fn write_all<W: AsyncWrite + ?Sized>(
         match writer.write(buffer).await {
             Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
             Ok(n) if n <= buffer.len() => buffer = &buffer[n..],
-            Ok(_) => return Err(io::ErrorKind::InvalidData.into()),
+            Ok(actual) => return Err(io::Error::new(io::ErrorKind::InvalidData, InvalidIoCount { limit: buffer.len(), actual })),
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) => return Err(error),
         }
@@ -91,7 +108,7 @@ pub async fn write_all_vectored<W: AsyncWrite + ?Sized>(
                 io::IoSlice::advance_slices(&mut buffers, n);
                 remaining -= n;
             }
-            Ok(_) => return Err(io::ErrorKind::InvalidData.into()),
+            Ok(actual) => return Err(io::Error::new(io::ErrorKind::InvalidData, InvalidIoCount { limit: remaining, actual })),
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) => return Err(error),
         }
@@ -343,6 +360,7 @@ mod tests {
         let error =
             crate::testsupport::block_on(write_all_vectored(&mut writer, &mut ranges)).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(error.get_ref().and_then(|source| source.downcast_ref::<InvalidIoCount>()), Some(&InvalidIoCount { limit: 3, actual: 4 }));
     }
 
     #[test]
