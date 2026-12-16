@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. The format is
 based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+- Bump the workspace and its installation examples together, close the release
+  notes, and tag only after the registry confirms every published crate.
+
 ## [0.2.0] - 2026-12-15
 
 - Use published Mem Materia 0.2.0 from crates.io in the core and native

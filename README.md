@@ -249,3 +249,14 @@ returns an independently movable owner. Both use the same FIFO admission
 and release storage before waking a waiter. There is no timer, worker,
 fallback allocation or packet copy. Materia initializes slot bytes at
 checkout; contention and initialization costs have not been benchmarked.
+
+### Workspace releases
+
+Add the release notes under `## [Unreleased]` in `CHANGELOG.md` and commit
+them first. On a clean `main`, use `bash scripts/release.sh --publish-all
+--minor --dry-run` to preview a synchronized bump. Use `--no-publish` to
+prepare only the local release commit. The publishing run requires Cargo
+registry credentials and authenticated `gh`, verifies the locked build,
+publishes dependencies first, and creates the tag and release only after all
+workspace crates are visible in the registry. Resume an interrupted release
+from the same commit with `bash scripts/release.sh --publish-all --no-bump`.

@@ -68,4 +68,11 @@ scripts/gh_release.sh
 grep -Fxq 'release edit v.1.2.3 --latest' "$GH_LOG"
 [[ "$(grep -c '^release create ' "$GH_LOG")" == 1 ]]
 [[ "$(git tag -l | sort)" == $'v.1.2.2\nv.1.2.3' ]]
+printf '\n- Subsequent unrelated change.\n' >> CHANGELOG.md
+git add CHANGELOG.md
+git commit -qm subsequent
+if scripts/gh_release.sh; then
+    echo "a different commit at the same version must not publish the tag" >&2
+    exit 1
+fi
 echo "workspace release tag regression: PASS"

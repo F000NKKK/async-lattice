@@ -1,49 +1,8 @@
 #!/usr/bin/env bash
-# release.sh — bump, publish, и обновить ссылки в воркспейсе.
-# Использование: ./scripts/release.sh <crate-name> [--patch|--minor|--major] [--dry-run] [--no-publish] [--no-cascade] [--no-check-ver]
-#                ./scripts/release.sh --publish-all [--patch|--minor|--major] [--dry-run] [--no-publish] [--no-check-ver]
-#
-# При --minor/--major все зависимые крейты воркспейса тоже бампятся (минор) и
-# публикуются следом в порядке зависимостей — иначе на crates.io остаются
-# версии, собранные против старого минора (в 0.x каждый минор несовместим),
-# и verify следующего крейта падает на «two different versions of crate».
-#
-# --publish-all заменяет <crate-name>: план строится из всех крейтов
-# воркспейса (топологически), а не из каскада зависимых одного корня.
-#
-# Бамп всегда опциональный — без --patch/--minor/--major (или явно с
-# --no-bump) ничего не бампается: для каждого крейта из плана проверяем
-# crates.io, и публикуем только то, что ещё не опубликовано.
-#
-# Проверка crates.io перед бампом (чтобы не перескочить версию, которая была
-# сбампана в git, но так и не опубликована) включается перед ЛЮБЫМ
-# --minor/--major, вне зависимости от того, «круглая» ли текущая версия —
-# непатчевая версия не гарантирует, что она уже опубликована (предыдущий
-# бамп мог быть закоммичен с --no-publish или публикация могла упасть).
-# --patch не проверяется: patch-бамп ничего не пропускает, каждая
-# patch-версия совместима с предыдущей. Если версия ещё не опубликована —
-# бамп пропускается, публикуется текущая версия как есть. --no-check-ver
-# отключает эту проверку полностью.
-#
-# Примеры:
-#   ./scripts/release.sh dns-lattice-core --minor    # каскад зависимых workspace-крейтов
-#   ./scripts/release.sh dns-lattice --patch         # patch: ссылки совместимы, каскада нет
-#   ./scripts/release.sh dns-lattice                   # без бампа: публикует текущую версию, если ещё не на crates.io
-#   ./scripts/release.sh --publish-all           # весь воркспейс как есть, публикует неопубликованное
-#   ./scripts/release.sh --publish-all --patch   # patch-бамп + публикация всех крейтов
-#
-# Перед бампом/публикацией (если не --skip-checks) прогоняется preflight:
-# cargo fmt --check, cargo clippy/test --all-features, строгий rustdoc для
-# каждой feature-конфигурации, package smoke и, если
-# установлен cargo-semver-checks, semver-сверка каждого крейта из плана
-# против его опубликованной версии (soft — предупреждает, не блокирует,
-# т.к. умеет ложно сработать на крейте без стабильного публичного API ещё).
-#
-# Какой бамп когда (человеческая дисциплина, скриптом не проверяется):
-#   --patch  — багфиксы, без изменения публичного API
-#   --minor  — завершённый функциональный этап (см. ROADMAP.md)
-#   --major  — изменение публичной архитектуры (breaking change)
-# Не релизь просто чтобы был релиз.
+# Prepare and publish a synchronized Async Lattice workspace release.
+# Use --publish-all --patch|--minor|--major for a new release, or
+# --publish-all --no-bump to resume an exact committed partial publication.
+# --dry-run is read-only. --no-publish prepares a local release commit.
 
 set -euo pipefail
 
@@ -68,8 +27,8 @@ usage() {
     echo -e "           $0 --publish-all [--patch|--minor|--major] [--dry-run] [--no-publish] [--no-check-ver] [--no-gh-release]"
     echo ""
     echo "  --patch          0.5.0 → 0.5.1  (ссылки не меняются — semver совместимость)"
-    echo "  --minor          0.5.0 → 0.6.0  (обновит ссылки и каскадно сбампит зависимые крейты)"
-    echo "  --major          0.5.0 → 1.0.0  (обновит ссылки и каскадно сбампит зависимые крейты)"
+    echo "  --minor          0.5.0 → 0.6.0  (обновить все пакеты и документацию)"
+    echo "  --major          0.5.0 → 1.0.0  (обновить все пакеты и документацию)"
     echo "  (без бампа)      не менять version — опубликовать план как есть, что ещё не на crates.io"
     echo "  --no-bump        то же самое явно (алиас «без бампа»)"
     echo "  --dry-run        только показать, что изменится"
@@ -120,12 +79,16 @@ fi
 $NO_BUMP && BUMP=""
 [[ "$BUMP" == "--patch" ]] && CASCADE=false
 
-# A prepared workspace release must use exactly its committed dependency graph.
+# A workspace bump is one synchronized release. A legacy single-crate
+# invocation can still retry publication, but cannot create divergent versions.
+if [[ -n "$BUMP" ]] && ! $PUBLISH_ALL; then
+    die "Use --publish-all with a version bump"
+fi
 LOCKED=()
 if [[ -z "$BUMP" ]]; then
     LOCKED=(--locked)
 fi
-if $PUBLISH_ALL && [[ -z "$BUMP" ]]; then
+if $PUBLISH_ALL; then
     [[ -z "$(git -C "$WS" status --porcelain)" ]] ||
         die "Workspace release requires a clean checkout"
 fi
@@ -153,7 +116,7 @@ crate_is_published() {
 }
 
 # ── Preflight ────────────────────────────────────────────────────────────────
-# Гоняется один раз, до любых правок Cargo.toml. fmt/clippy/test/doc — блок
+# Вызывается после бампа и обновления Cargo.lock. fmt/clippy/test/doc — блок
 # (die), т.к. незачем публиковать то, что не проходит уже то же самое, что
 # гоняет CI; semver-checks — мягкий (warn), т.к. на крейте без стабильного
 # публичного API ещё он может ложно шуметь.
@@ -170,7 +133,7 @@ run_preflight() {
     (cd "$WS" && cargo fmt --all -- --check) \
         || die "cargo fmt --check провалился — прогони 'cargo fmt' и закоммить"
 
-    if $PUBLISH_ALL && [[ -z "$BUMP" ]]; then
+    if $PUBLISH_ALL; then
         info "Preflight: architecture, default clippy and foundation packages ..."
         (cd "$WS" && python3 scripts/check_architecture.py --self-test &&
             python3 scripts/check_architecture.py &&
@@ -286,36 +249,12 @@ resolve_crate_action() {
     local maj min pat
     IFS='.' read -r maj min pat <<< "$current"
 
-    # Проверяем публикацию текущей версии перед ЛЮБЫМ minor/major-бампом, не
-    # только перед «круглым»: is_round_for_bump раньше пропускала проверку
-    # для непатчевых-круглых версий (например 0.2.11 перед --minor),
-    # предполагая, что раз версия не круглая — она точно уже опубликована.
-    # Это предположение ложно, если предыдущий бамп был закоммичен, но не
-    # опубликован (--no-publish/сбой публикации) — тогда --minor тихо
-    # перепрыгивал бы неопубликованную версию, как это случилось с
-    # dns-lattice-backend-darwin. --patch по-прежнему не проверяется:
-    # patch-бамп ничего не пропускает, т.к. каждая patch-версия совместима.
-    if ! $NO_CHECK_VER && [[ "$bump" == "--minor" || "$bump" == "--major" ]]; then
-        info "Проверяю crates.io: $crate v$current перед $bump ..." >&2
-        if crate_is_published "$crate" "$current"; then
-            ok "  $crate v$current опубликован — бампаю" >&2
-        else
-            warn "  $crate v$current ещё не опубликован — публикую как есть, без бампа" >&2
-            echo "$current publish"
-            return 0
-        fi
-    fi
-
     case "$bump" in
         --major) maj=$((maj + 1)); min=0; pat=0 ;;
         --minor) min=$((min + 1)); pat=0 ;;
         --patch) pat=$((pat + 1)) ;;
     esac
     local new_version="$maj.$min.$pat"
-    local old_short new_short
-    old_short="$(echo "$current" | cut -d. -f1-2)"
-    new_short="$maj.$min"
-
     if $DRY_RUN; then
         dryrun "$crate: $current → $new_version" >&2
     else
@@ -330,27 +269,9 @@ resolve_crate_action() {
         ok "$crate: $current → $new_version" >&2
     fi
 
-    # Единственное место со ссылкой на версию крейта — [workspace.dependencies]
-    # в корневом Cargo.toml, где версия хранится полностью (x.y.z), а не как
-    # major.minor. Обновляем только при смене минора/мажора.
-    #
-    # НЕ проверяем, что корень уже содержит именно $current: patch-бампы
-    # намеренно не трогают корень (semver-совместимо через caret), поэтому
-    # к моменту minor/major-бампа корень почти всегда отстаёт от реальной
-    # версии крейта на несколько patch-версий. Раньше здесь был grep,
-    # требовавший точного совпадения с $current — молча ничего не делал,
-    # если корень был «позади», и корневой Cargo.toml оставался устаревшим.
-    # Проверяем только, что ссылка на крейт вообще присутствует в корне.
-    if [[ "$old_short" != "$new_short" ]]; then
-        local root_toml="$WS/Cargo.toml"
-        if grep -qE "^${crate}[[:space:]]*=" "$root_toml" 2>/dev/null; then
-            if $DRY_RUN; then
-                dryrun "  Cargo.toml [workspace.dependencies] : $crate $current → $new_version" >&2
-            else
-                update_ref "$crate" "$root_toml" "$new_version"
-                ok "  ссылка: Cargo.toml [workspace.dependencies]" >&2
-            fi
-        fi
+    local root_toml="$WS/Cargo.toml"
+    if ! $DRY_RUN && grep -qE "^${crate}[[:space:]]*=" "$root_toml"; then
+        update_ref "$crate" "$root_toml" "$new_version"
     fi
 
     echo "$new_version publish"
@@ -463,16 +384,32 @@ if $PUBLISH_ALL || [[ "$PLAN" != "$CRATE" ]]; then
 fi
 echo ""
 
-if $PUBLISH_ALL && [[ -z "$BUMP" ]]; then
+workspace_version=""
+next_version=""
+if $PUBLISH_ALL; then
     workspace_version="$(crate_version async-lattice)"
+    [[ "$workspace_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "Invalid workspace version"
     for c in $PLAN; do
-        [[ "$(crate_version "$c")" == "$workspace_version" ]] ||
-            die "Workspace release versions differ: $c"
+        [[ "$(crate_version "$c")" == "$workspace_version" ]] || die "Workspace release versions differ: $c"
+        if [[ -n "$BUMP" ]] && ! $NO_CHECK_VER; then
+            crate_is_published "$c" "$workspace_version" ||
+                die "$c $workspace_version is unpublished; resume with --publish-all --no-bump"
+        fi
     done
+    if [[ -n "$BUMP" ]]; then
+        IFS=. read -r major minor patch <<< "$workspace_version"
+        case "$BUMP" in
+            --major) next_version="$((major+1)).0.0" ;;
+            --minor) next_version="$major.$((minor+1)).0" ;;
+            --patch) next_version="$major.$minor.$((patch+1))" ;;
+        esac
+        python3 "$SCRIPT_DIR/release_docs.py" "$workspace_version" "$next_version" --check
+    fi
 fi
-
-run_preflight "$PLAN"
-echo ""
+if ! $NO_PUBLISH && ! $DRY_RUN && ! $NO_GH_RELEASE; then
+    command -v gh >/dev/null || die "GitHub CLI is required; or pass --no-gh-release"
+    gh auth status --hostname github.com || die "GitHub CLI has no authenticated account"
+fi
 
 # ── Шаг 1: решаем версию/бамп для каждого крейта, в порядке зависимостей ─────
 declare -A ORIGINAL_VERSIONS
@@ -492,13 +429,22 @@ for c in $PLAN; do
     SHOULD_PUBLISH[$c]="$action"
 done
 
+if [[ -n "$next_version" ]] && ! $DRY_RUN; then
+    for c in $PLAN; do
+        [[ "${NEW_VERSIONS[$c]}" == "$next_version" ]] || die "Inconsistent target version: $c"
+    done
+    python3 "$SCRIPT_DIR/release_docs.py" "$workspace_version" "$next_version"
+fi
+
 # ── Шаг 2: один общий check по воркспейсу ────────────────────────────────────
 echo ""
 info "cargo check --workspace ..."
 if $DRY_RUN; then
     dryrun "cargo check --workspace (пропущено)"
 else
-    cargo check "${LOCKED[@]}" --offline --workspace --manifest-path "$WS/Cargo.toml" 2>&1 | tail -3
+    cargo check "${LOCKED[@]}" --workspace --manifest-path "$WS/Cargo.toml" 2>&1 | tail -3
+    LOCKED=(--locked)
+    run_preflight "$PLAN"
     ok "check пройден"
 fi
 
@@ -517,7 +463,8 @@ elif git -C "$WS" diff --quiet -- Cargo.toml 'crates/*/Cargo.toml'; then
     warn "Версии изменились в памяти скрипта, но diff по Cargo.toml пуст — пропускаю коммит."
 else
     info "Коммичу бамп версий (${#BUMPED[@]})..."
-    git -C "$WS" add -- Cargo.toml crates/*/Cargo.toml
+    git -C "$WS" add -- Cargo.toml Cargo.lock README.md README.ru.md CHANGELOG.md \
+        crates/*/Cargo.toml crates/*/README.md
     if [[ ${#BUMPED[@]} -eq 1 ]]; then
         git -C "$WS" commit -q -m "chore(release): bump ${BUMPED[0]}"
     else
@@ -532,7 +479,7 @@ fi
 
 # ── Шаг 3: публикация цепочки ─────────────────────────────────────────────────
 echo ""
-if $PUBLISH_ALL && [[ -z "$BUMP" ]]; then
+if $PUBLISH_ALL && ! $DRY_RUN; then
     [[ -z "$(git -C "$WS" status --porcelain)" ]] ||
         die "Workspace changed during preflight"
 fi
@@ -547,6 +494,10 @@ elif $DRY_RUN; then
         fi
     done
 else
+    if $PUBLISH_ALL && ! $NO_GH_RELEASE; then
+        [[ "$(git -C "$WS" branch --show-current)" == main ]] || die "Publish from main"
+        git -C "$WS" push origin HEAD:refs/heads/main
+    fi
     for c in $PLAN; do
         if [[ "${SHOULD_PUBLISH[$c]}" == "publish" ]]; then
             publish_with_retry "$c" "${NEW_VERSIONS[$c]}"
@@ -565,12 +516,9 @@ elif $NO_PUBLISH || $DRY_RUN; then
 elif ! command -v gh >/dev/null 2>&1; then
     warn "gh (GitHub CLI) не найден — пропускаю. Запусти ./scripts/gh_release.sh отдельно."
 else
-    info "Создаю git-теги и GitHub-релизы для опубликованного (scripts/gh_release.sh) ..."
-    if "$SCRIPT_DIR/gh_release.sh"; then
-        ok "Теги/релизы готовы."
-    else
-        warn "scripts/gh_release.sh завершился с ошибкой — публикация на crates.io уже прошла, но теги/релизы могли остаться неполными. Перезапусти ./scripts/gh_release.sh отдельно."
-    fi
+    info "Создаю git-тег и релиз после проверки crates.io ..."
+    "$SCRIPT_DIR/gh_release.sh" || die "Публикация на crates.io завершилась, но тег/релиз не подтверждены. Повтори --publish-all --no-bump."
+    ok "Тег и релиз готовы."
 fi
 
 # ── Итог ──────────────────────────────────────────────────────────────────────

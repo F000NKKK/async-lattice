@@ -52,6 +52,8 @@ if git rev-parse --verify --quiet "refs/tags/$tag" >/dev/null; then
         [[ "$tagged_version" == "$version" ]] ||
             die "Existing tag $tag does not describe this workspace version"
     done
+    [[ "$(git rev-parse "$tag^{commit}")" == "$(git rev-parse HEAD)" ]] ||
+        die "Existing tag $tag points to a different commit; never retag"
     source_ref="$tag"
 else
     source_ref=HEAD

@@ -7,13 +7,14 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 repo="$tmp/repo"
 mkdir -p "$repo/scripts" "$tmp/bin"
-cp "$SCRIPT_DIR/release.sh" "$repo/scripts/"
+cp "$SCRIPT_DIR/"{release.sh,release_docs.py} "$repo/scripts/"
 for manifest in "$SCRIPT_DIR/../crates/"*/Cargo.toml; do
     crate="$(basename "$(dirname "$manifest")")"
     mkdir -p "$repo/crates/$crate"
     cp "$manifest" "$repo/crates/$crate/Cargo.toml"
+    cp "$(dirname "$manifest")/README.md" "$repo/crates/$crate/README.md"
 done
-cp "$SCRIPT_DIR/../Cargo.toml" "$repo/"
+cp "$SCRIPT_DIR/../"{Cargo.toml,Cargo.lock,README.md,README.ru.md,CHANGELOG.md} "$repo/"
 git -C "$repo" init -q
 git -C "$repo" config user.name test
 git -C "$repo" config user.email test@example.invalid
@@ -36,7 +37,13 @@ cat > "$tmp/bin/cargo" <<'STUB'
 set -euo pipefail
 case "$1" in
     check)
-        [[ " $* " == *" --locked "* ]]
+        if [[ "${BUMP_CASE:-0}" == 1 ]]; then
+            [[ " $* " != *" --locked "* ]]
+            while [[ "$1" != --manifest-path ]]; do shift; done
+            printf '# lock refreshed by Cargo\n' >> "$(dirname "$2")/Cargo.lock"
+        else
+            [[ " $* " == *" --locked "* ]]
+        fi
         ;;
     publish)
         [[ " $* " == *" --locked "* && " $* " == *" --registry crates-io "* ]]
@@ -85,4 +92,33 @@ if run > "$tmp/dirty.log" 2>&1; then
     exit 1
 fi
 [[ ! -e "$RELEASE_LOG" ]]
+rm "$repo/untracked"
+version="$(sed -nE 's/^version = "([^"]+)".*/\1/p' "$repo/crates/async-lattice/Cargo.toml" | head -n1)"
+next="$(python3 - "$version" <<'PYCODE'
+import sys
+a, b, c = map(int, sys.argv[1].split("."))
+print(f"{a}.{b}.{c + 1}")
+PYCODE
+)"
+bump() {
+    BUMP_CASE=1 bash "$repo/scripts/release.sh" --publish-all --patch \
+        --no-check-ver --no-publish --skip-checks "$@"
+}
+before="$(git -C "$repo" rev-parse HEAD)"
+bump --dry-run > "$tmp/bump-dry.log"
+[[ "$(git -C "$repo" rev-parse HEAD)" == "$before" && -z "$(git -C "$repo" status --porcelain)" ]]
+bump > "$tmp/bump.log"
+[[ "$(git -C "$repo" rev-parse HEAD)" != "$before" && -z "$(git -C "$repo" status --porcelain)" ]]
+[[ ! -e "$RELEASE_LOG" ]]
+grep -Fq "## [$next] - " "$repo/CHANGELOG.md"
+grep -Fq "async-lattice = \"$next\"" "$repo/README.md"
+grep -Fq "Все семь крейтов имеют версию $next." "$repo/README.ru.md"
+for manifest in "$repo/crates/"*/Cargo.toml; do
+    grep -Fq "version = \"$next\"" "$manifest"
+    grep -Fq "Version $next requires Rust" "$(dirname "$manifest")/README.md"
+done
+grep -Fq 'Mem Materia 0.2.0' "$repo/README.md"
+grep -Fq '/async-lattice-core/'"$next" "$repo/crates/async-lattice-core/README.md"
+grep -Fq "version = \"$next\"" "$repo/Cargo.toml"
+grep -Fq '# lock refreshed by Cargo' "$repo/Cargo.lock"
 echo "workspace publication plan regression passed"
