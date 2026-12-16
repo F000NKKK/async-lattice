@@ -9,29 +9,29 @@
 
 ## Overview
 
-The facade re-exports executor, I/O, synchronization and scheduling primitives from Async Lattice Core, and readiness contracts from Async Lattice Platform. Core uses the canonical Mem Materia 0.2.0 memory types. Default features are empty; the `native` feature enables the matching backend on Linux, macOS or Windows. Applications explicitly construct and drive a `Runtime` or create a `ThreadPool` with a nonzero worker count. No runtime is started implicitly.
+The facade re-exports executor, I/O, synchronization and scheduling primitives from Async Lattice Core, and readiness contracts from Async Lattice Platform. Core uses the canonical Mem Materia 0.3.0 memory types. Default features are empty; the `native` feature enables the matching backend on Linux, macOS or Windows. Applications explicitly construct and drive a `Runtime` or create a `ThreadPool` with a nonzero worker count. No runtime is started implicitly.
 
 ## Installation
 
-Version 0.2.0 requires Rust 1.100.0 or newer (edition 2024).
+Version 0.3.0 requires Rust 1.100.0 or newer (edition 2024).
 
 ```toml
 [dependencies]
-async-lattice = "0.2.0"
+async-lattice = "0.3.0"
 # To enable the native backend instead:
-# async-lattice = { version = "0.2.0", features = ["native"] }
+# async-lattice = { version = "0.3.0", features = ["native"] }
 ```
 
 ## Documentation
 
-- [API reference](https://docs.rs/async-lattice/0.2.0)
+- [API reference](https://docs.rs/async-lattice/0.3.0)
 - [Workspace overview](https://github.com/F000NKKK/async-lattice)
 - [Architecture](https://github.com/F000NKKK/async-lattice/blob/main/ARCHITECTURE.md)
 - [Changelog](https://github.com/F000NKKK/async-lattice/blob/main/CHANGELOG.md)
 
 Licensed under [MPL-2.0](https://github.com/F000NKKK/async-lattice/blob/main/LICENSE).
 
-### Asynchronous memory leases (unreleased)
+### Asynchronous memory leases
 
 Enable `materia-pool` to use `async_lattice::memory::AsyncSlabPool` with
 an explicitly sized Mem Materia slab. `borrow().await` retains a borrowed

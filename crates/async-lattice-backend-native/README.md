@@ -9,20 +9,20 @@
 
 ## Overview
 
-Shared reactor, registered I/O, monotonic timers, explicit `Runtime` and `ThreadPool` for Linux, macOS and Windows. Uses Mem Materia 0.2.0 capability reporting and canonical memory ownership. Reactor construction does not start a worker; applications explicitly drive the runtime or construct a worker pool. Windows event waits use the OS thread pool solely to notify the driver.
+Shared reactor, registered I/O, monotonic timers, explicit `Runtime` and `ThreadPool` for Linux, macOS and Windows. Uses Mem Materia 0.3.0 capability reporting and canonical memory ownership. Reactor construction does not start a worker; applications explicitly drive the runtime or construct a worker pool. Windows event waits use the OS thread pool solely to notify the driver.
 
 ## Installation
 
-Version 0.2.0 requires Rust 1.100.0 or newer (edition 2024).
+Version 0.3.0 requires Rust 1.100.0 or newer (edition 2024).
 
 ```toml
 [dependencies]
-async-lattice-backend-native = "0.2.0"
+async-lattice-backend-native = "0.3.0"
 ```
 
 ## Documentation
 
-- [API reference](https://docs.rs/async-lattice-backend-native/0.2.0)
+- [API reference](https://docs.rs/async-lattice-backend-native/0.3.0)
 - [Workspace overview](https://github.com/F000NKKK/async-lattice)
 - [Architecture](https://github.com/F000NKKK/async-lattice/blob/main/ARCHITECTURE.md)
 - [Changelog](https://github.com/F000NKKK/async-lattice/blob/main/CHANGELOG.md)

@@ -85,12 +85,15 @@ pool is provided. A Windows IOCP completion backend remains a future extension.
   stable re-exports, so the whole ecosystem shares one reviewed contract
   instead of duplicating subtle async plumbing.
 
-> **Release 0.2.0:** Rust 1.100+, edition 2024, and canonical Mem Materia 0.2.0.
+> **Upcoming release 0.3.0:** Rust 1.100+, edition 2024, and canonical Mem Materia 0.3.0.
 > See [CHANGELOG.md](CHANGELOG.md) for the release history.
+
+The release branch temporarily pins the Materia 0.3.0 release candidate;
+registry package verification remains a required gate after publication.
 
 To verify the core and platform archives, run
 `python3 scripts/check_packages.py` (Python 3.11+). The check verifies the
-archives against the published Mem Materia 0.2.0 crates using the locked
+archives against the published Mem Materia 0.3.0 crates using the locked
 crates.io source, without a local patch.
 
 ## 🌟 Key Features
@@ -133,13 +136,13 @@ runs the full test matrix on Linux, Windows, and macOS.
 
 ```toml
 [dependencies]
-async-lattice = "0.2.0"
+async-lattice = "0.3.0"
 # Optional native runtime and readiness providers:
-# async-lattice = { version = "0.2.0", features = ["native"] }
+# async-lattice = { version = "0.3.0", features = ["native"] }
 ```
 
 The default facade starts no runtime and selects no native backend.
-All seven crates share version 0.2.0.
+All seven crates share version 0.3.0.
 
 | Crate | Registry | API reference |
 | --- | --- | --- |
@@ -240,7 +243,7 @@ The example rotates mode order, checks results, and reports medians and
 p10–p90 across 11 samples without counting runtime startup. It does not
 benchmark DNS resolvers or TUN/TAP throughput.
 
-### Asynchronous memory leases (unreleased)
+### Asynchronous memory leases
 
 Enable `materia-pool` to use `async_lattice::memory::AsyncSlabPool` with
 an explicitly sized Mem Materia slab. `borrow().await` retains a borrowed

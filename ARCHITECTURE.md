@@ -1,6 +1,6 @@
 # Async Lattice architecture
 
-Async Lattice 0.2.0 uses Rust 1.100+, edition 2024, and Cargo resolver 3.
+Async Lattice 0.3.0 uses Rust 1.100+, edition 2024, and Cargo resolver 3.
 
 [Русский](ARCHITECTURE.ru.md) · [Overview](README.md) · [Shared rules](RULES.md)
 
@@ -134,7 +134,7 @@ and lease-release tests guard the unchanged-byte handoff.
 
 ## Canonical memory types
 
-Async Core uses the published `mem-materia-core` 0.2.0 dependency with defaults disabled.
+Async Core targets the published `mem-materia-core` 0.3.0 dependency with defaults disabled.
 The six former Async definitions are removed; existing I/O names are direct
 re-exports, not wrappers. Core has no executor dependency. Platform remains
 independent. Verify the ordinary CI matrix and package availability before
@@ -168,7 +168,7 @@ The native backend inherits BMI1, BMI2 and POPCNT by named mapping from
 Materia's cached CPU snapshot. An initialized reactor reports its actual
 OS readiness capability; RuntimeHandle delegates to the reactor. No AVX
 or unrelated memory flags are imported. Availability does not imply a
-specialized Async kernel. Core and native Materia use the same published 0.2.0 registry release;
+specialized Async kernel. Core and native Materia must use the same published 0.3.0 registry release at publication;
 Core still depends only on Materia Core. SDK alone composes all domains.
 The runtime integration test retains owned Slab leases across Pending,
 then verifies completion and shutdown reclaim the same bounded capacity.
