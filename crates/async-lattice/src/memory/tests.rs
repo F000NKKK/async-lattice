@@ -151,3 +151,24 @@ fn rejects_empty_storage_and_bounds_live_owners() {
     drop(b);
     assert_eq!(pool.available(), 2);
 }
+
+#[test]
+fn closed_admission_is_not_pool_exhaustion() {
+    let pool = pool(1);
+    pool.admission.close();
+    assert!(matches!(
+        pool.try_acquire(),
+        Err(AsyncPoolError::TryAcquire(
+            crate::runtime::semaphore::TryAcquireError::Closed
+        ))
+    ));
+    let mut cx = Context::from_waker(Waker::noop());
+    let mut pending = std::pin::pin!(pool.borrow());
+    assert!(matches!(
+        pending.as_mut().poll(&mut cx),
+        Poll::Ready(Err(AsyncPoolError::Acquire(
+            crate::runtime::semaphore::AcquireError::Closed
+        )))
+    ));
+    assert_eq!(pool.available(), 1);
+}
