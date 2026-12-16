@@ -24,6 +24,33 @@ impl std::fmt::Display for InvalidIoCount {
 
 impl std::error::Error for InvalidIoCount {}
 
+/// A message-oriented provider reported a successful but incomplete transfer.
+/// Unlike a stream short write, a message short write must not be resumed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InvalidMessageCount {
+    /// Required complete message length.
+    pub expected: usize,
+    /// Byte count reported by the provider.
+    pub actual: usize,
+}
+
+impl std::fmt::Display for InvalidMessageCount {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "invalid message count: expected {}, got {}", self.expected, self.actual)
+    }
+}
+
+impl std::error::Error for InvalidMessageCount {}
+
+/// Validates the reported count of a successful atomic message transfer.
+pub const fn validate_message_count(expected: usize, actual: usize) -> Result<usize, InvalidMessageCount> {
+    if expected == actual {
+        Ok(actual)
+    } else {
+        Err(InvalidMessageCount { expected, actual })
+    }
+}
+
 /// An asynchronous byte reader which can append to existing owned storage.
 ///
 /// The adapter must append exactly the returned number of bytes, preserve
@@ -375,6 +402,18 @@ mod tests {
         );
         assert_eq!(writer.bytes, b"ab");
         assert_eq!(writer.calls, 2);
+    }
+
+    #[test]
+    fn atomic_message_count_rejects_short_and_excess_progress() {
+        assert_eq!(validate_message_count(5, 5), Ok(5));
+        assert_eq!(validate_message_count(0, 0), Ok(0));
+        for actual in [0, 4, 6, usize::MAX] {
+            assert_eq!(
+                validate_message_count(5, actual),
+                Err(InvalidMessageCount { expected: 5, actual })
+            );
+        }
     }
 
     #[test]
