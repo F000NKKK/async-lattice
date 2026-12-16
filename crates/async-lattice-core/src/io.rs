@@ -24,6 +24,15 @@ impl std::fmt::Display for InvalidIoCount {
 
 impl std::error::Error for InvalidIoCount {}
 
+/// Validates a byte count against the available buffer capacity.
+pub const fn validate_io_count(limit: usize, actual: usize) -> Result<usize, InvalidIoCount> {
+    if actual <= limit {
+        Ok(actual)
+    } else {
+        Err(InvalidIoCount { limit, actual })
+    }
+}
+
 /// A message-oriented provider reported a successful but incomplete transfer.
 /// Unlike a stream short write, a message short write must not be resumed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -402,6 +411,16 @@ mod tests {
         );
         assert_eq!(writer.bytes, b"ab");
         assert_eq!(writer.calls, 2);
+    }
+
+    #[test]
+    fn bounded_io_count_accepts_partial_and_empty_progress() {
+        for actual in [0, 1, 5] {
+            assert_eq!(validate_io_count(5, actual), Ok(actual));
+        }
+        assert_eq!(validate_io_count(0, 0), Ok(0));
+        assert_eq!(validate_io_count(5, 6), Err(InvalidIoCount { limit: 5, actual: 6 }));
+        assert_eq!(validate_io_count(0, usize::MAX), Err(InvalidIoCount { limit: 0, actual: usize::MAX }));
     }
 
     #[test]
