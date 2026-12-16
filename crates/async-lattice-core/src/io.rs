@@ -105,7 +105,8 @@ pub trait AsyncWrite: Send {
     ) -> impl Future<Output = io::Result<usize>> + Send + 'a {
         async move {
             match buffers.iter().find(|buffer| !buffer.is_empty()) {
-                Some(buffer) => self.write(buffer).await,
+                Some(buffer) => validate_io_count(buffer.len(), self.write(buffer).await?)
+                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error)),
                 None => Ok(0),
             }
         }
@@ -432,6 +433,32 @@ mod tests {
                 actual: 4
             })
         );
+    }
+
+    #[test]
+    fn vectored_fallback_never_consumes_bytes_from_an_unsubmitted_range() {
+        let mut writer = writer([Ok(3)]);
+        let mut ranges = [
+            io::IoSlice::new(b""),
+            io::IoSlice::new(b"ab"),
+            io::IoSlice::new(b"cde"),
+        ];
+        let error = crate::testsupport::block_on(write_all_vectored(&mut writer, &mut ranges))
+            .expect_err("the fallback submitted only two bytes");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(
+            error
+                .get_ref()
+                .and_then(|source| source.downcast_ref::<InvalidIoCount>()),
+            Some(&InvalidIoCount {
+                limit: 2,
+                actual: 3
+            })
+        );
+        assert_eq!(writer.calls, 1);
+        assert!(writer.bytes.is_empty());
+        assert_eq!(&*ranges[1], b"ab");
+        assert_eq!(&*ranges[2], b"cde");
     }
 
     #[test]
