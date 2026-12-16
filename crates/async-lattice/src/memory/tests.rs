@@ -131,11 +131,15 @@ fn rejects_empty_storage_and_bounds_live_owners() {
     let layout = Layout::from_size_align(64, 64).unwrap();
     assert!(matches!(
         AsyncSlabPool::new(layout, 0),
-        Err(PoolError::InvalidLayout)
+        Err(PoolError::EmptyPool)
     ));
     assert!(matches!(
         AsyncSlabPool::new(Layout::from_size_align(0, 1).unwrap(), 1),
-        Err(PoolError::InvalidLayout)
+        Err(PoolError::EmptySlot)
+    ));
+    assert!(matches!(
+        AsyncSlabPool::new(Layout::from_size_align(0, 1).unwrap(), 0),
+        Err(PoolError::EmptySlot)
     ));
     let pool = pool(2);
     let a = pool.try_borrow().unwrap();
