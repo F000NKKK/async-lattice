@@ -1,7 +1,7 @@
 use super::*;
 use std::{
     future::Future,
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
     task::{Context, Poll, Wake, Waker},
 };
 
@@ -11,12 +11,19 @@ fn pool(capacity: usize) -> AsyncSlabPool {
     AsyncSlabPool::new(Layout::from_size_align(64, 64).unwrap(), capacity).unwrap()
 }
 
-#[derive(Default)]
-struct Count(AtomicUsize);
+struct ReleaseProbe {
+    pool: Arc<AsyncSlabPool>,
+    wakes: AtomicUsize,
+    storage_returned: AtomicBool,
+}
 
-impl Wake for Count {
+impl Wake for ReleaseProbe {
     fn wake(self: Arc<Self>) {
-        self.0.fetch_add(1, Ordering::SeqCst);
+        // Test the physical slab in the wake callback itself, not just
+        // after drop returns. Bypass admission only for this test probe.
+        let returned = self.pool.slab.try_borrow().is_ok();
+        self.storage_returned.store(returned, Ordering::SeqCst);
+        self.wakes.fetch_add(1, Ordering::SeqCst);
     }
 }
 
@@ -44,16 +51,21 @@ fn borrowed_and_owned_leases_share_one_slot_and_original_address() {
 
 #[test]
 fn drop_returns_storage_before_waiter_is_admitted() {
-    let pool = pool(1);
+    let pool = Arc::new(pool(1));
     let first = pool.try_acquire().unwrap();
     let address = first.as_ref().as_ptr() as usize;
-    let wakes = Arc::new(Count::default());
-    let waker = Waker::from(Arc::clone(&wakes));
+    let probe = Arc::new(ReleaseProbe {
+        pool: Arc::clone(&pool),
+        wakes: AtomicUsize::new(0),
+        storage_returned: AtomicBool::new(false),
+    });
+    let waker = Waker::from(Arc::clone(&probe));
     let mut cx = Context::from_waker(&waker);
     let mut waiting = std::pin::pin!(pool.borrow());
     assert!(waiting.as_mut().poll(&mut cx).is_pending());
     std::thread::spawn(move || drop(first)).join().unwrap();
-    assert_eq!(wakes.0.load(Ordering::SeqCst), 1);
+    assert_eq!(probe.wakes.load(Ordering::SeqCst), 1);
+    assert!(probe.storage_returned.load(Ordering::SeqCst));
     assert!(matches!(pool.try_borrow(), Err(PoolError::Exhausted)));
     let Poll::Ready(Ok(lease)) = waiting.as_mut().poll(&mut cx) else {
         panic!("waiter must receive the released slot");
@@ -79,6 +91,38 @@ fn cancelled_head_does_not_strand_capacity() {
         panic!("cancelled head must not block successor");
     };
     drop(next);
+    assert_eq!(pool.available(), 1);
+}
+
+#[test]
+fn cancel_after_head_wake_hands_capacity_to_fifo_successor() {
+    let pool = pool(1);
+    let held = pool.try_acquire().unwrap();
+    let address = held.as_ref().as_ptr();
+    let mut cx = Context::from_waker(Waker::noop());
+    let mut head = Box::pin(pool.borrow());
+    let mut next = std::pin::pin!(pool.acquire());
+    let mut last = std::pin::pin!(pool.borrow());
+    assert!(head.as_mut().poll(&mut cx).is_pending());
+    assert!(next.as_mut().poll(&mut cx).is_pending());
+    assert!(last.as_mut().poll(&mut cx).is_pending());
+
+    drop(held);
+    assert!(matches!(pool.try_acquire(), Err(PoolError::Exhausted)));
+    // Cancel the already-notified waiter, before its next poll.
+    drop(head);
+    assert!(last.as_mut().poll(&mut cx).is_pending());
+    let Poll::Ready(Ok(lease)) = next.as_mut().poll(&mut cx) else {
+        panic!("the next FIFO waiter must receive the released slot");
+    };
+    assert_eq!(lease.as_ref().as_ptr(), address);
+    assert_eq!(pool.available(), 0);
+    drop(lease);
+    let Poll::Ready(Ok(lease)) = last.as_mut().poll(&mut cx) else {
+        panic!("the final waiter must receive the released slot");
+    };
+    assert_eq!(lease.as_ref().as_ptr(), address);
+    drop(lease);
     assert_eq!(pool.available(), 1);
 }
 

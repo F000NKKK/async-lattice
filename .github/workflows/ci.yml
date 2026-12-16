@@ -121,3 +121,4 @@ jobs:
       - run: cargo miri setup
       - run: cargo miri test --locked -p async-lattice-core --features test-support runtime::scheduler
       - run: cargo miri test --locked -p async-lattice-core --features test-support runtime::waiters
+      - run: cargo miri test --locked -p async-lattice --features materia-pool memory::tests
