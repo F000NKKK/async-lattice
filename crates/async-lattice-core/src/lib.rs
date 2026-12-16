@@ -87,3 +87,59 @@ pub mod runtime;
 
 #[cfg(feature = "test-support")]
 mod testsupport;
+
+/// Errors from asynchronous admission to bounded Materia storage.
+pub mod memory {
+    use crate::runtime::semaphore::{AcquireError, TryAcquireError};
+    use mem_materia_core::PoolError;
+    use std::fmt;
+
+    /// Failure to configure or acquire asynchronous pooled storage.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum AsyncPoolError {
+        /// Underlying storage failure.
+        Storage(PoolError),
+        /// Asynchronous admission failed.
+        Acquire(AcquireError),
+        /// Immediate admission failed.
+        TryAcquire(TryAcquireError),
+    }
+
+    impl fmt::Display for AsyncPoolError {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            match self {
+                Self::Storage(error) => write!(f, "pool storage: {error}"),
+                Self::Acquire(error) => write!(f, "pool admission: {error}"),
+                Self::TryAcquire(error) => write!(f, "pool admission: {error}"),
+            }
+        }
+    }
+
+    impl std::error::Error for AsyncPoolError {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            match self {
+                Self::Storage(error) => Some(error),
+                Self::Acquire(error) => Some(error),
+                Self::TryAcquire(error) => Some(error),
+            }
+        }
+    }
+
+    impl From<PoolError> for AsyncPoolError {
+        fn from(error: PoolError) -> Self {
+            Self::Storage(error)
+        }
+    }
+
+    impl From<AcquireError> for AsyncPoolError {
+        fn from(error: AcquireError) -> Self {
+            Self::Acquire(error)
+        }
+    }
+
+    impl From<TryAcquireError> for AsyncPoolError {
+        fn from(error: TryAcquireError) -> Self {
+            Self::TryAcquire(error)
+        }
+    }
+}
