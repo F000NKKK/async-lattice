@@ -9,7 +9,8 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
-pub use mem_materia_core::PoolError;
+pub use async_lattice_core::memory::AsyncPoolError;
+use mem_materia_core::PoolError;
 use mem_materia_backend_native::{BorrowedPoolLease, PoolLease, SlabPool};
 
 use crate::runtime::semaphore::{OwnedPermit, Permit, Semaphore};
@@ -27,12 +28,12 @@ pub struct AsyncSlabPool {
 
 impl AsyncSlabPool {
     /// Allocates a fixed slab. Empty slots or zero capacity are rejected.
-    pub fn new(layout: Layout, capacity: usize) -> Result<Self, PoolError> {
+    pub fn new(layout: Layout, capacity: usize) -> Result<Self, AsyncPoolError> {
         if layout.size() == 0 {
-            return Err(PoolError::EmptySlot);
+            return Err(PoolError::EmptySlot.into());
         }
         if capacity == 0 {
-            return Err(PoolError::EmptyPool);
+            return Err(PoolError::EmptyPool.into());
         }
         Ok(Self {
             slab: SlabPool::new(layout, capacity)?,
@@ -60,25 +61,23 @@ impl AsyncSlabPool {
     /// Waits for a slot without allocating packet storage or cloning its owner.
     /// The returned lease borrows this pool; no Arc count is incremented
     /// for the lease. Cancellation removes the queued admission.
-    pub async fn borrow(&self) -> Result<BorrowedLease<'_>, PoolError> {
+    pub async fn borrow(&self) -> Result<BorrowedLease<'_>, AsyncPoolError> {
         let permit = self
             .admission
             .acquire()
-            .await
-            .map_err(|_| PoolError::Exhausted)?;
+            .await?;
         self.borrow_with(permit)
     }
 
     /// Attempts the borrowed fast path without waiting or bypassing FIFO.
-    pub fn try_borrow(&self) -> Result<BorrowedLease<'_>, PoolError> {
+    pub fn try_borrow(&self) -> Result<BorrowedLease<'_>, AsyncPoolError> {
         let permit = self
             .admission
-            .try_acquire()
-            .map_err(|_| PoolError::Exhausted)?;
+            .try_acquire()?;
         self.borrow_with(permit)
     }
 
-    fn borrow_with<'a>(&'a self, permit: Permit<'a>) -> Result<BorrowedLease<'a>, PoolError> {
+    fn borrow_with<'a>(&'a self, permit: Permit<'a>) -> Result<BorrowedLease<'a>, AsyncPoolError> {
         // Serialize claims only. Otherwise a concurrently migrating free
         // bit can evade a bounded bitmap scan despite an admitted credit.
         let slot = {
@@ -93,25 +92,23 @@ impl AsyncSlabPool {
 
     /// Waits for an independent owner which can outlive the pool handle.
     /// Only storage and admission metadata are reference counted, not bytes.
-    pub async fn acquire(&self) -> Result<OwnedLease, PoolError> {
+    pub async fn acquire(&self) -> Result<OwnedLease, AsyncPoolError> {
         let permit = self
             .admission
             .acquire_owned()
-            .await
-            .map_err(|_| PoolError::Exhausted)?;
+            .await?;
         self.acquire_with(permit)
     }
 
     /// Attempts independent ownership without waiting or bypassing FIFO.
-    pub fn try_acquire(&self) -> Result<OwnedLease, PoolError> {
+    pub fn try_acquire(&self) -> Result<OwnedLease, AsyncPoolError> {
         let permit = self
             .admission
-            .try_acquire_owned()
-            .map_err(|_| PoolError::Exhausted)?;
+            .try_acquire_owned()?;
         self.acquire_with(permit)
     }
 
-    fn acquire_with(&self, permit: OwnedPermit) -> Result<OwnedLease, PoolError> {
+    fn acquire_with(&self, permit: OwnedPermit) -> Result<OwnedLease, AsyncPoolError> {
         let slot = {
             let _guard = self.checkout.lock().unwrap_or_else(PoisonError::into_inner);
             self.slab.try_acquire()
