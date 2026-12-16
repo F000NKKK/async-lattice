@@ -4,6 +4,20 @@ All notable changes to this project are documented in this file. The format is
 based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - Unreleased
+
+- Add shared asynchronous Materia slab leases with FIFO admission, borrowed
+  and independently owned storage, and typed admission and storage errors.
+- Add reusable bounded byte-count and atomic message transfer validation.
+- Reject overreported provider counts after partial writes, including the
+  single-slice vectored fallback.
+- Verify storage is returned before waking a waiter and cancellation after
+  FIFO notification hands capacity to the next waiter.
+- Target Mem Materia 0.3.0 for the canonical portable pool error contract.
+  Release packaging remains blocked until its crates are published and the
+  development pin is replaced with registry dependencies.
+- Synchronize all seven Async Lattice packages to 0.3.0.
+
 ## [0.2.0] - 2026-12-15
 
 - Use published Mem Materia 0.2.0 from crates.io in the core and native
@@ -145,5 +159,6 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Deterministic, Tokio-free unit tests driven by a self-contained `block_on`
   driver and a controllable fake timer executor.
 
+[0.3.0]: https://github.com/F000NKKK/async-lattice/compare/v.0.2.0...HEAD
 [0.2.0]: https://github.com/F000NKKK/async-lattice/compare/v.0.1.0...v.0.2.0
 [0.1.0]: https://github.com/F000NKKK/async-lattice/releases/tag/v.0.1.0

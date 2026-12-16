@@ -18,10 +18,10 @@ MATERIA_SOURCE = "registry+https://github.com/rust-lang/crates.io-index"
 # Materia release. The package check still requires the registry source.
 MATERIA_STAGED_SOURCE = (
     "git+https://github.com/F000NKKK/mem-materia"
-    "?rev=25c91ff1b7e7843b7670d72c43590a0e9af6529d"
+    "?rev=b5edef4a871a4c4a3ffd5c8ca5b87a5d581b5486"
 )
 MATERIA_SOURCES = {MATERIA_SOURCE, MATERIA_STAGED_SOURCE}
-MATERIA_REQUIREMENT = "^0.2.0"
+MATERIA_REQUIREMENT = "^0.3.0"
 NATIVE = FACADE + "-backend-native"
 BACKENDS = {
     "linux": FACADE + "-backend-linux",

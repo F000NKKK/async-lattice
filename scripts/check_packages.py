@@ -13,7 +13,7 @@ CORE = "async-lattice-core"
 PLATFORM = "async-lattice-platform"
 MATERIA = "mem-materia-core"
 SOURCE = "registry+https://github.com/rust-lang/crates.io-index"
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 MATERIA_PACKAGES = {MATERIA, "mem-materia-platform", "mem-materia-backend-native"}
 
 

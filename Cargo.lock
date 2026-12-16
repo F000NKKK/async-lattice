@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "async-lattice"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-lattice-backend-darwin",
  "async-lattice-backend-linux",
@@ -16,7 +16,7 @@ dependencies = [
 
 [[package]]
 name = "async-lattice-backend-darwin"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-lattice-backend-native",
  "async-lattice-core",
@@ -25,7 +25,7 @@ dependencies = [
 
 [[package]]
 name = "async-lattice-backend-linux"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-lattice-backend-native",
  "async-lattice-core",
@@ -34,7 +34,7 @@ dependencies = [
 
 [[package]]
 name = "async-lattice-backend-native"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-lattice-core",
  "async-lattice-platform",
@@ -44,7 +44,7 @@ dependencies = [
 
 [[package]]
 name = "async-lattice-backend-windows"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-lattice-backend-native",
  "async-lattice-core",
@@ -53,14 +53,14 @@ dependencies = [
 
 [[package]]
 name = "async-lattice-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "mem-materia-core",
 ]
 
 [[package]]
 name = "async-lattice-platform"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "libc"
@@ -70,8 +70,8 @@ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
 name = "mem-materia-backend-native"
-version = "0.2.0"
-source = "git+https://github.com/F000NKKK/mem-materia?rev=25c91ff1b7e7843b7670d72c43590a0e9af6529d#25c91ff1b7e7843b7670d72c43590a0e9af6529d"
+version = "0.3.0"
+source = "git+https://github.com/F000NKKK/mem-materia?rev=b5edef4a871a4c4a3ffd5c8ca5b87a5d581b5486#b5edef4a871a4c4a3ffd5c8ca5b87a5d581b5486"
 dependencies = [
  "mem-materia-core",
  "mem-materia-core",
@@ -80,10 +80,10 @@ dependencies = [
 
 [[package]]
 name = "mem-materia-core"
-version = "0.2.0"
-source = "git+https://github.com/F000NKKK/mem-materia?rev=25c91ff1b7e7843b7670d72c43590a0e9af6529d#25c91ff1b7e7843b7670d72c43590a0e9af6529d"
+version = "0.3.0"
+source = "git+https://github.com/F000NKKK/mem-materia?rev=b5edef4a871a4c4a3ffd5c8ca5b87a5d581b5486#b5edef4a871a4c4a3ffd5c8ca5b87a5d581b5486"
 
 [[package]]
 name = "mem-materia-platform"
-version = "0.2.0"
-source = "git+https://github.com/F000NKKK/mem-materia?rev=25c91ff1b7e7843b7670d72c43590a0e9af6529d#25c91ff1b7e7843b7670d72c43590a0e9af6529d"
+version = "0.3.0"
+source = "git+https://github.com/F000NKKK/mem-materia?rev=b5edef4a871a4c4a3ffd5c8ca5b87a5d581b5486#b5edef4a871a4c4a3ffd5c8ca5b87a5d581b5486"
