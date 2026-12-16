@@ -9,7 +9,7 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
-pub use mem_materia_backend_native::PoolError;
+pub use mem_materia_core::PoolError;
 use mem_materia_backend_native::{BorrowedPoolLease, PoolLease, SlabPool};
 
 use crate::runtime::semaphore::{OwnedPermit, Permit, Semaphore};
@@ -28,8 +28,11 @@ pub struct AsyncSlabPool {
 impl AsyncSlabPool {
     /// Allocates a fixed slab. Empty slots or zero capacity are rejected.
     pub fn new(layout: Layout, capacity: usize) -> Result<Self, PoolError> {
-        if layout.size() == 0 || capacity == 0 {
-            return Err(PoolError::InvalidLayout);
+        if layout.size() == 0 {
+            return Err(PoolError::EmptySlot);
+        }
+        if capacity == 0 {
+            return Err(PoolError::EmptyPool);
         }
         Ok(Self {
             slab: SlabPool::new(layout, capacity)?,
