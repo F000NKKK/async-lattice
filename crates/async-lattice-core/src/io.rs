@@ -364,6 +364,20 @@ mod tests {
     }
 
     #[test]
+    fn invalid_count_after_partial_write_preserves_remaining_limit() {
+        let mut writer = writer([Ok(2), Ok(4)]);
+        let error = crate::testsupport::block_on(write_all(&mut writer, b"abcde"))
+            .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(
+            error.get_ref().and_then(|source| source.downcast_ref::<InvalidIoCount>()),
+            Some(&InvalidIoCount { limit: 3, actual: 4 })
+        );
+        assert_eq!(writer.bytes, b"ab");
+        assert_eq!(writer.calls, 2);
+    }
+
+    #[test]
     fn empty_buffer_does_not_poll_writer() {
         let mut writer = writer([]);
         crate::testsupport::block_on(write_all(&mut writer, &[])).unwrap();
