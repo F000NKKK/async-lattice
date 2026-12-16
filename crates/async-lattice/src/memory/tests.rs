@@ -36,7 +36,7 @@ fn borrowed_and_owned_leases_share_one_slot_and_original_address() {
     let mut buffer = OwnedBuffer::new(lease);
     buffer.retain(0..1).unwrap();
     assert_eq!(buffer.as_ref(), &[9]);
-    assert!(matches!(pool.try_acquire(), Err(PoolError::Exhausted)));
+    assert!(matches!(pool.try_acquire(), Err(AsyncPoolError::TryAcquire(crate::runtime::semaphore::TryAcquireError::NoPermits))));
     drop(buffer);
     let lease = pool.try_acquire().unwrap();
     assert_eq!(lease.as_ref().as_ptr() as usize, address);
@@ -66,7 +66,7 @@ fn drop_returns_storage_before_waiter_is_admitted() {
     std::thread::spawn(move || drop(first)).join().unwrap();
     assert_eq!(probe.wakes.load(Ordering::SeqCst), 1);
     assert!(probe.storage_returned.load(Ordering::SeqCst));
-    assert!(matches!(pool.try_borrow(), Err(PoolError::Exhausted)));
+    assert!(matches!(pool.try_borrow(), Err(AsyncPoolError::TryAcquire(crate::runtime::semaphore::TryAcquireError::NoPermits))));
     let Poll::Ready(Ok(lease)) = waiting.as_mut().poll(&mut cx) else {
         panic!("waiter must receive the released slot");
     };
@@ -108,7 +108,7 @@ fn cancel_after_head_wake_hands_capacity_to_fifo_successor() {
     assert!(last.as_mut().poll(&mut cx).is_pending());
 
     drop(held);
-    assert!(matches!(pool.try_acquire(), Err(PoolError::Exhausted)));
+    assert!(matches!(pool.try_acquire(), Err(AsyncPoolError::TryAcquire(crate::runtime::semaphore::TryAcquireError::NoPermits))));
     // Cancel the already-notified waiter, before its next poll.
     drop(head);
     assert!(last.as_mut().poll(&mut cx).is_pending());
@@ -131,21 +131,21 @@ fn rejects_empty_storage_and_bounds_live_owners() {
     let layout = Layout::from_size_align(64, 64).unwrap();
     assert!(matches!(
         AsyncSlabPool::new(layout, 0),
-        Err(PoolError::EmptyPool)
+        Err(AsyncPoolError::Storage(PoolError::EmptyPool))
     ));
     assert!(matches!(
         AsyncSlabPool::new(Layout::from_size_align(0, 1).unwrap(), 1),
-        Err(PoolError::EmptySlot)
+        Err(AsyncPoolError::Storage(PoolError::EmptySlot))
     ));
     assert!(matches!(
         AsyncSlabPool::new(Layout::from_size_align(0, 1).unwrap(), 0),
-        Err(PoolError::EmptySlot)
+        Err(AsyncPoolError::Storage(PoolError::EmptySlot))
     ));
     let pool = pool(2);
     let a = pool.try_borrow().unwrap();
     let b = pool.try_acquire().unwrap();
     assert_ne!(a.as_ref().as_ptr(), b.as_ref().as_ptr());
-    assert!(matches!(pool.try_borrow(), Err(PoolError::Exhausted)));
+    assert!(matches!(pool.try_borrow(), Err(AsyncPoolError::TryAcquire(crate::runtime::semaphore::TryAcquireError::NoPermits))));
     drop(a);
     assert_eq!(pool.available(), 1);
     drop(b);
