@@ -18,7 +18,11 @@ pub struct InvalidIoCount {
 
 impl std::fmt::Display for InvalidIoCount {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "invalid I/O count: limit {}, got {}", self.limit, self.actual)
+        write!(
+            f,
+            "invalid I/O count: limit {}, got {}",
+            self.limit, self.actual
+        )
     }
 }
 
@@ -45,14 +49,21 @@ pub struct InvalidMessageCount {
 
 impl std::fmt::Display for InvalidMessageCount {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "invalid message count: expected {}, got {}", self.expected, self.actual)
+        write!(
+            f,
+            "invalid message count: expected {}, got {}",
+            self.expected, self.actual
+        )
     }
 }
 
 impl std::error::Error for InvalidMessageCount {}
 
 /// Validates the reported count of a successful atomic message transfer.
-pub const fn validate_message_count(expected: usize, actual: usize) -> Result<usize, InvalidMessageCount> {
+pub const fn validate_message_count(
+    expected: usize,
+    actual: usize,
+) -> Result<usize, InvalidMessageCount> {
     if expected == actual {
         Ok(actual)
     } else {
@@ -116,7 +127,15 @@ pub async fn write_all<W: AsyncWrite + ?Sized>(
         match writer.write(buffer).await {
             Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
             Ok(n) if n <= buffer.len() => buffer = &buffer[n..],
-            Ok(actual) => return Err(io::Error::new(io::ErrorKind::InvalidData, InvalidIoCount { limit: buffer.len(), actual })),
+            Ok(actual) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    InvalidIoCount {
+                        limit: buffer.len(),
+                        actual,
+                    },
+                ));
+            }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) => return Err(error),
         }
@@ -144,7 +163,15 @@ pub async fn write_all_vectored<W: AsyncWrite + ?Sized>(
                 io::IoSlice::advance_slices(&mut buffers, n);
                 remaining -= n;
             }
-            Ok(actual) => return Err(io::Error::new(io::ErrorKind::InvalidData, InvalidIoCount { limit: remaining, actual })),
+            Ok(actual) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    InvalidIoCount {
+                        limit: remaining,
+                        actual,
+                    },
+                ));
+            }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) => return Err(error),
         }
@@ -396,18 +423,30 @@ mod tests {
         let error =
             crate::testsupport::block_on(write_all_vectored(&mut writer, &mut ranges)).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
-        assert_eq!(error.get_ref().and_then(|source| source.downcast_ref::<InvalidIoCount>()), Some(&InvalidIoCount { limit: 3, actual: 4 }));
+        assert_eq!(
+            error
+                .get_ref()
+                .and_then(|source| source.downcast_ref::<InvalidIoCount>()),
+            Some(&InvalidIoCount {
+                limit: 3,
+                actual: 4
+            })
+        );
     }
 
     #[test]
     fn invalid_count_after_partial_write_preserves_remaining_limit() {
         let mut writer = writer([Ok(2), Ok(4)]);
-        let error = crate::testsupport::block_on(write_all(&mut writer, b"abcde"))
-            .unwrap_err();
+        let error = crate::testsupport::block_on(write_all(&mut writer, b"abcde")).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
         assert_eq!(
-            error.get_ref().and_then(|source| source.downcast_ref::<InvalidIoCount>()),
-            Some(&InvalidIoCount { limit: 3, actual: 4 })
+            error
+                .get_ref()
+                .and_then(|source| source.downcast_ref::<InvalidIoCount>()),
+            Some(&InvalidIoCount {
+                limit: 3,
+                actual: 4
+            })
         );
         assert_eq!(writer.bytes, b"ab");
         assert_eq!(writer.calls, 2);
@@ -419,8 +458,20 @@ mod tests {
             assert_eq!(validate_io_count(5, actual), Ok(actual));
         }
         assert_eq!(validate_io_count(0, 0), Ok(0));
-        assert_eq!(validate_io_count(5, 6), Err(InvalidIoCount { limit: 5, actual: 6 }));
-        assert_eq!(validate_io_count(0, usize::MAX), Err(InvalidIoCount { limit: 0, actual: usize::MAX }));
+        assert_eq!(
+            validate_io_count(5, 6),
+            Err(InvalidIoCount {
+                limit: 5,
+                actual: 6
+            })
+        );
+        assert_eq!(
+            validate_io_count(0, usize::MAX),
+            Err(InvalidIoCount {
+                limit: 0,
+                actual: usize::MAX
+            })
+        );
     }
 
     #[test]
@@ -430,7 +481,10 @@ mod tests {
         for actual in [0, 4, 6, usize::MAX] {
             assert_eq!(
                 validate_message_count(5, actual),
-                Err(InvalidMessageCount { expected: 5, actual })
+                Err(InvalidMessageCount {
+                    expected: 5,
+                    actual
+                })
             );
         }
     }

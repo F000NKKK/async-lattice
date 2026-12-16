@@ -10,7 +10,7 @@ use std::{
 };
 
 pub use async_lattice_core::memory::AsyncPoolError;
-use mem_materia_core::PoolError;
+use mem_materia_backend_native::PoolError;
 use mem_materia_backend_native::{BorrowedPoolLease, PoolLease, SlabPool};
 
 use crate::runtime::semaphore::{OwnedPermit, Permit, Semaphore};
@@ -62,18 +62,13 @@ impl AsyncSlabPool {
     /// The returned lease borrows this pool; no Arc count is incremented
     /// for the lease. Cancellation removes the queued admission.
     pub async fn borrow(&self) -> Result<BorrowedLease<'_>, AsyncPoolError> {
-        let permit = self
-            .admission
-            .acquire()
-            .await?;
+        let permit = self.admission.acquire().await?;
         self.borrow_with(permit)
     }
 
     /// Attempts the borrowed fast path without waiting or bypassing FIFO.
     pub fn try_borrow(&self) -> Result<BorrowedLease<'_>, AsyncPoolError> {
-        let permit = self
-            .admission
-            .try_acquire()?;
+        let permit = self.admission.try_acquire()?;
         self.borrow_with(permit)
     }
 
@@ -93,18 +88,13 @@ impl AsyncSlabPool {
     /// Waits for an independent owner which can outlive the pool handle.
     /// Only storage and admission metadata are reference counted, not bytes.
     pub async fn acquire(&self) -> Result<OwnedLease, AsyncPoolError> {
-        let permit = self
-            .admission
-            .acquire_owned()
-            .await?;
+        let permit = self.admission.acquire_owned().await?;
         self.acquire_with(permit)
     }
 
     /// Attempts independent ownership without waiting or bypassing FIFO.
     pub fn try_acquire(&self) -> Result<OwnedLease, AsyncPoolError> {
-        let permit = self
-            .admission
-            .try_acquire_owned()?;
+        let permit = self.admission.try_acquire_owned()?;
         self.acquire_with(permit)
     }
 

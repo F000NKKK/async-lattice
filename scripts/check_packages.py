@@ -31,6 +31,11 @@ def check_materia(graph):
     } != MATERIA_PACKAGES:
         raise SystemExit("expected exactly one resolved package for each Materia crate")
     for package in packages:
+        if (package["source"] or "").startswith("git+"):
+            raise SystemExit(
+                "Release verification requires published Materia. "
+                f"Replace the development pin and regenerate Cargo.lock: {package['id']}"
+            )
         if package["source"] != SOURCE or package["version"] != VERSION:
             raise SystemExit(f"unexpected Materia package: {package['id']}")
 

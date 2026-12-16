@@ -71,20 +71,19 @@ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 [[package]]
 name = "mem-materia-backend-native"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c4e5fc8b674521d68f9b81df40c555129b24b99c2546b25556e2e874dbcc7be6"
+source = "git+https://github.com/F000NKKK/mem-materia?rev=25c91ff1b7e7843b7670d72c43590a0e9af6529d#25c91ff1b7e7843b7670d72c43590a0e9af6529d"
 dependencies = [
+ "mem-materia-core",
+ "mem-materia-core",
  "mem-materia-platform",
 ]
 
 [[package]]
 name = "mem-materia-core"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2bbf9718372c358c420e46f6d99755f4cb45e8117212e14a9300536d6decb051"
+source = "git+https://github.com/F000NKKK/mem-materia?rev=25c91ff1b7e7843b7670d72c43590a0e9af6529d#25c91ff1b7e7843b7670d72c43590a0e9af6529d"
 
 [[package]]
 name = "mem-materia-platform"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "35f6b3de517566ef09d5d212ea4e33f236d0108e56d098a56f0572a69d0f5d99"
+source = "git+https://github.com/F000NKKK/mem-materia?rev=25c91ff1b7e7843b7670d72c43590a0e9af6529d#25c91ff1b7e7843b7670d72c43590a0e9af6529d"

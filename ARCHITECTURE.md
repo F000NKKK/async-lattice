@@ -189,3 +189,11 @@ the slot before the permit wakes a waiter. Protocol and tunnel crates
 consume this common policy rather than implementing a second async pool.
 The published dependency remains canonical until downstream migration can
 be coordinated; no new release is implied.
+
+### Materia development pin
+
+The portable pool-error migration uses one exact Materia revision across
+core and native packages. Architecture checks reject mixed registry and Git
+sources, floating refs and noncanonical sources. Registry package checks
+still fail until the needed Materia API has been published and used by the
+workspace lock. A development pin is not a publishable dependency.
