@@ -14,7 +14,8 @@ for manifest in "$SCRIPT_DIR/../crates/"*/Cargo.toml; do
     cp "$manifest" "$repo/crates/$crate/Cargo.toml"
     cp "$(dirname "$manifest")/README.md" "$repo/crates/$crate/README.md"
 done
-cp "$SCRIPT_DIR/../"{Cargo.toml,Cargo.lock,README.md,README.ru.md,CHANGELOG.md} "$repo/"
+cp "$SCRIPT_DIR/../"{Cargo.toml,Cargo.lock,README.md,README.ru.md} "$repo/"
+printf '# Changelog\n\n## [Unreleased]\n\n- Planned fixture update.\n' > "$repo/CHANGELOG.md"
 git -C "$repo" init -q
 git -C "$repo" config user.name test
 git -C "$repo" config user.email test@example.invalid
@@ -105,6 +106,7 @@ bump() {
         --no-check-ver --no-publish --skip-checks "$@"
 }
 before="$(git -C "$repo" rev-parse HEAD)"
+materia_example="$(grep -oE 'Mem Materia [0-9]+\.[0-9]+\.[0-9]+' "$repo/README.md" | head -n1)"
 bump --dry-run > "$tmp/bump-dry.log"
 [[ "$(git -C "$repo" rev-parse HEAD)" == "$before" && -z "$(git -C "$repo" status --porcelain)" ]]
 bump > "$tmp/bump.log"
@@ -117,7 +119,7 @@ for manifest in "$repo/crates/"*/Cargo.toml; do
     grep -Fq "version = \"$next\"" "$manifest"
     grep -Fq "Version $next requires Rust" "$(dirname "$manifest")/README.md"
 done
-grep -Fq 'Mem Materia 0.2.0' "$repo/README.md"
+grep -Fq "$materia_example" "$repo/README.md"
 grep -Fq '/async-lattice-core/'"$next" "$repo/crates/async-lattice-core/README.md"
 grep -Fq "version = \"$next\"" "$repo/Cargo.toml"
 grep -Fq '# lock refreshed by Cargo' "$repo/Cargo.lock"
