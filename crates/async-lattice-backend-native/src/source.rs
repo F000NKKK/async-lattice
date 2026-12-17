@@ -5,7 +5,10 @@ use std::{
     task::{Context, Poll},
 };
 
-use async_lattice_core::{io::OwnedBuffer, runtime::waiters::drop_guarded};
+use async_lattice_core::{
+    io::OwnedBuffer,
+    runtime::{waiters::drop_guarded, waker::wake_guarded},
+};
 use async_lattice_platform::readiness::{Interest, ReadySource, retry_io};
 
 use crate::Reactor;
@@ -156,10 +159,14 @@ impl<T> Waiter<'_, T> {
         let mut state = reactor.lock();
         let entry = state.entries.get_mut(&token).expect("live registration");
         if let Some(error) = entry.error {
+            drop(state);
+            drop_guarded(waker);
             return Poll::Ready(Err(io::Error::from_raw_os_error(error)));
         }
         let slot = entry.slot(self.interest);
         if self.registered && slot.is_none() {
+            drop(state);
+            drop_guarded(waker);
             return Poll::Ready(Ok(()));
         }
         let old = slot.replace(waker);
@@ -175,10 +182,10 @@ impl<T> Waiter<'_, T> {
             drop_guarded(old);
         }
         if let Some(waker) = read {
-            waker.wake();
+            wake_guarded(waker);
         }
         if let Some(waker) = write {
-            waker.wake();
+            wake_guarded(waker);
         }
         match result {
             Ok(()) => Poll::Pending,
@@ -205,10 +212,10 @@ impl<T> Drop for Waiter<'_, T> {
             drop_guarded(old);
         }
         if let Some(waker) = read {
-            waker.wake();
+            wake_guarded(waker);
         }
         if let Some(waker) = write {
-            waker.wake();
+            wake_guarded(waker);
         }
     }
 }

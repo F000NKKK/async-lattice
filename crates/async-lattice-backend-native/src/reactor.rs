@@ -12,7 +12,7 @@ use std::os::fd::{AsFd, AsRawFd};
 #[cfg(windows)]
 use std::os::windows::io::AsSocket;
 
-use async_lattice_core::runtime::waker::wake_guarded;
+use async_lattice_core::runtime::{waiters::drop_guarded, waker::wake_guarded};
 use async_lattice_platform::readiness::Interest;
 
 use crate::{
@@ -81,7 +81,12 @@ impl Inner {
             let write = entry.write.take();
             let _ = self.update(token, &mut entry);
             // Drop registrations after the map lock has been released.
-            drop((read, write));
+            if let Some(waker) = read {
+                drop_guarded(waker);
+            }
+            if let Some(waker) = write {
+                drop_guarded(waker);
+            }
         }
     }
 
@@ -379,6 +384,27 @@ mod tests {
             self.0.fetch_add(1, Ordering::SeqCst);
             panic!("test waker destructor panicked");
         }
+    }
+
+    #[test]
+    fn removing_registration_releases_both_panicking_wakers() {
+        let reactor = Reactor::new().unwrap();
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket.set_nonblocking(true).unwrap();
+        let registered = reactor.register(socket).unwrap();
+        let token = *reactor.0.lock().entries.keys().next().unwrap();
+        let read_drops = Arc::new(AtomicUsize::new(0));
+        let write_drops = Arc::new(AtomicUsize::new(0));
+        {
+            let mut state = reactor.0.lock();
+            let entry = state.entries.get_mut(&token).unwrap();
+            entry.read = Some(Waker::from(Arc::new(DropPanic(Arc::clone(&read_drops)))));
+            entry.write = Some(Waker::from(Arc::new(DropPanic(Arc::clone(&write_drops)))));
+        }
+        drop(registered);
+        assert!(reactor.0.lock().entries.is_empty());
+        assert_eq!(read_drops.load(Ordering::SeqCst), 1);
+        assert_eq!(write_drops.load(Ordering::SeqCst), 1);
     }
 
     #[test]

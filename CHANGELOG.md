@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Isolate panicking readiness callbacks during failed native registration
+  updates and cancellation; release both detached wakers independently
+  during deregistration and guard redundant waker destruction.
+
 - Preserve native worker panics and unexpected Windows event wait results as
   typed inner I/O errors. Shutdown joins all workers even if a panic payload
   has a panicking destructor; Windows event notification dispatch isolates
