@@ -13,7 +13,7 @@ use async_lattice_core::{
     },
 };
 
-use crate::Reactor;
+use crate::{Reactor, SleepUntil};
 
 const POLL_BUDGET: usize = 64;
 
@@ -151,15 +151,10 @@ impl BackgroundExecutor for RuntimeHandle {
     }
 
     fn sleep(&self, duration: Duration) -> BoxTask {
-        let handle = self.clone();
-        let deadline = self.now().checked_add(duration);
-        Box::pin(async move {
-            if let Some(deadline) = deadline {
-                handle.sleep_until(deadline).await;
-            } else {
-                pending::<()>().await;
-            }
-        })
+        match self.now().checked_add(duration) {
+            Some(deadline) => Box::pin(SleepUntil::new(self.reactor.clone(), deadline)),
+            None => Box::pin(pending::<()>()),
+        }
     }
 }
 
@@ -167,6 +162,44 @@ impl BackgroundExecutor for RuntimeHandle {
 mod tests {
     use super::*;
     use std::{cell::Cell, future::poll_fn, sync::Arc};
+
+    #[test]
+    fn unrepresentable_dynamic_timer_does_not_retain_the_reactor() {
+        let runtime = Runtime::new().unwrap();
+        let handle = runtime.handle();
+        let refs = Arc::strong_count(&handle.reactor.0);
+        let mut sleep = BackgroundExecutor::sleep(&handle, Duration::MAX);
+        assert_eq!(Arc::strong_count(&handle.reactor.0), refs);
+        assert!(
+            sleep
+                .as_mut()
+                .poll(&mut Context::from_waker(std::task::Waker::noop()))
+                .is_pending()
+        );
+        assert!(handle.reactor.0.lock().timers.is_empty());
+    }
+
+    #[test]
+    fn borrowed_and_owned_timers_register_lazily_and_remove_only_their_own_slots() {
+        let runtime = Runtime::new().unwrap();
+        let handle = runtime.handle();
+        let reactor = handle.reactor();
+        let refs = Arc::strong_count(&reactor.0);
+        let mut borrowed = reactor.sleep_until(Instant::now() + Duration::from_secs(60));
+        assert_eq!(Arc::strong_count(&reactor.0), refs);
+        let mut owned = BackgroundExecutor::sleep(&handle, Duration::from_secs(60));
+        assert_eq!(Arc::strong_count(&reactor.0), refs + 1);
+        assert!(reactor.0.lock().timers.is_empty());
+        let mut cx = Context::from_waker(std::task::Waker::noop());
+        assert!(std::pin::Pin::new(&mut borrowed).poll(&mut cx).is_pending());
+        assert!(owned.as_mut().poll(&mut cx).is_pending());
+        assert_eq!(reactor.0.lock().timers.len(), 2);
+        drop(owned);
+        assert_eq!(Arc::strong_count(&reactor.0), refs);
+        assert_eq!(reactor.0.lock().timers.len(), 1);
+        drop(borrowed);
+        assert!(reactor.0.lock().timers.is_empty());
+    }
 
     #[test]
     fn expired_root_is_never_polled_and_runtime_can_be_driven_again() {

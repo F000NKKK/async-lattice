@@ -1,4 +1,5 @@
 use std::{
+    borrow::Borrow,
     future::Future,
     pin::Pin,
     task::{Context, Poll, Wake},
@@ -11,23 +12,21 @@ use crate::Reactor;
 
 /// A cancellation-safe timer in the reactor's shared deadline queue.
 ///
+/// A borrowed timer does not clone the reactor. A timer erased at the executor
+/// boundary owns a reactor handle, but not a task spawner.
 /// No dedicated file descriptor or thread is allocated for a timer. The
 /// explicit reactor driver waits until the next deadline or I/O event.
 #[must_use = "timers do nothing until polled"]
-pub struct SleepUntil<'a> {
-    reactor: &'a Reactor,
+pub struct SleepUntil<R: Borrow<Reactor>> {
+    reactor: R,
     deadline: Instant,
     token: Option<u64>,
 }
 
 impl Reactor {
     /// Creates a lazy timer using the system monotonic clock.
-    pub fn sleep_until(&self, deadline: Instant) -> SleepUntil<'_> {
-        SleepUntil {
-            reactor: self,
-            deadline,
-            token: None,
-        }
+    pub fn sleep_until(&self, deadline: Instant) -> SleepUntil<&Self> {
+        SleepUntil::new(self, deadline)
     }
 }
 
@@ -41,10 +40,24 @@ impl Clock for Reactor {
     }
 }
 
-impl SleepUntil<'_> {
+impl<R: Borrow<Reactor>> SleepUntil<R> {
+    pub(crate) fn new(reactor: R, deadline: Instant) -> Self {
+        Self {
+            reactor,
+            deadline,
+            token: None,
+        }
+    }
+
     fn remove(&mut self) {
         if let Some(token) = self.token.take() {
-            let old = self.reactor.0.lock().timers.remove(&(self.deadline, token));
+            let old = self
+                .reactor
+                .borrow()
+                .0
+                .lock()
+                .timers
+                .remove(&(self.deadline, token));
             if let Some(old) = old {
                 drop_guarded(old);
             }
@@ -52,18 +65,19 @@ impl SleepUntil<'_> {
     }
 }
 
-impl Future for SleepUntil<'_> {
+impl<R: Borrow<Reactor> + Unpin> Future for SleepUntil<R> {
     type Output = ();
 
-    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
-        if Instant::now() >= self.deadline {
-            self.remove();
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
+        let this = self.get_mut();
+        if Instant::now() >= this.deadline {
+            this.remove();
             return Poll::Ready(());
         }
-        let owner = self.reactor;
+        let owner = this.reactor.borrow();
         let reactor = &owner.0;
-        let deadline = self.deadline;
-        if let Some(token) = self.token {
+        let deadline = this.deadline;
+        if let Some(token) = this.token {
             let state = reactor.lock();
             if state
                 .timers
@@ -79,10 +93,10 @@ impl Future for SleepUntil<'_> {
         if Instant::now() >= deadline {
             drop(state);
             drop_guarded(waker);
-            self.remove();
+            this.remove();
             return Poll::Ready(());
         }
-        let token = match self.token {
+        let token = match this.token {
             Some(token) => token,
             None => {
                 let token = state.next_timer;
@@ -96,7 +110,7 @@ impl Future for SleepUntil<'_> {
             .is_none_or(|(key, _)| (deadline, token) < *key);
         let old = state.timers.insert((deadline, token), waker);
         drop(state);
-        self.token = Some(token);
+        this.token = Some(token);
         if let Some(old) = old {
             drop_guarded(old);
         }
@@ -108,7 +122,7 @@ impl Future for SleepUntil<'_> {
     }
 }
 
-impl Drop for SleepUntil<'_> {
+impl<R: Borrow<Reactor>> Drop for SleepUntil<R> {
     fn drop(&mut self) {
         self.remove();
     }
