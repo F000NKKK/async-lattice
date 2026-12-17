@@ -84,12 +84,17 @@ jobs:
       - name: Canonical core dependencies
         shell: bash
         run: |
+          materia_version=$(sed -nE 's/^mem-materia-core[[:space:]]*=[[:space:]]*\{[[:space:]]*version[[:space:]]*=[[:space:]]*"([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' Cargo.toml)
+          if [[ ! "$materia_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Missing or ambiguous Mem Materia Core version in Cargo.toml"
+            exit 1
+          fi
           for features in "" "--features test-support"; do
             deps=$(cargo tree --locked -e normal -p async-lattice-core $features --prefix none --format '{p}' | sort -u)
             count=$(printf '%s\n' "$deps" | wc -l)
             if [ "$count" -ne 2 ] ||
                ! printf '%s\n' "$deps" | grep -Eq '^async-lattice-core v[0-9]+\.[0-9]+\.[0-9]+([[:space:]]|$)' ||
-               ! printf '%s\n' "$deps" | grep -Eq '^mem-materia-core v0\.4\.0([[:space:]]|$)'; then
+               ! printf '%s\n' "$deps" | awk -v v="$materia_version" '{ sub(/\r$/, ""); if ($1 == "mem-materia-core" && $2 == "v" v) found = 1 } END { exit !found }'; then
               printf 'Unexpected core dependency graph:\n%s\n' "$deps"
               exit 1
             fi
