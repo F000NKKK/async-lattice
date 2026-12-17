@@ -104,11 +104,14 @@ impl<R: Borrow<Reactor> + Unpin> Future for SleepUntil<R> {
                 token
             }
         };
-        let earlier = state
-            .timers
-            .first_key_value()
-            .is_none_or(|(key, _)| (deadline, token) < *key);
-        let old = state.timers.insert((deadline, token), waker);
+        let key = (deadline, token);
+        let old = state.timers.insert(key, waker);
+        // Replacing a registration cannot change the earliest deadline.
+        let earlier = old.is_none()
+            && state
+                .timers
+                .first_key_value()
+                .is_some_and(|(first, _)| *first == key);
         drop(state);
         this.token = Some(token);
         if let Some(old) = old {
