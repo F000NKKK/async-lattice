@@ -20,6 +20,30 @@ Version 0.4.0 requires Rust 1.100.0 or newer (edition 2024).
 async-lattice-backend-linux = "0.4.0"
 ```
 
+## Quick start
+
+On **Linux**, paste this into `src/main.rs` and run `cargo run`. Run the single-thread runtime directly on Linux. For sockets, pass an already nonblocking socket to the runtime's reactor.
+
+```rust
+use std::{
+    io,
+    time::{Duration, Instant},
+};
+
+use async_lattice_backend_linux::Runtime;
+
+fn main() -> io::Result<()> {
+    let mut runtime = Runtime::new()?;
+    let handle = runtime.handle();
+    let start = Instant::now();
+    let wake = start + Duration::from_millis(1);
+    let deadline = start + Duration::from_secs(5);
+    runtime.block_on_until(deadline, handle.reactor().sleep_until(wake))?;
+    assert!(Instant::now() >= wake);
+    Ok(())
+}
+```
+
 ## Documentation
 
 - [API reference](https://docs.rs/async-lattice-backend-linux/0.4.0)

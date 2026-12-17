@@ -22,6 +22,7 @@ def readme(text, names, old, new):
     for prefix in (
         rf'^((?:# )?(?:{packages})\s*=\s*(?:\{{[^\n}}]*?\bversion\s*=\s*)?")',
         rf'((?:docs\.rs|crates\.io/crates)/(?:{packages})/)',
+        rf'^(cargo add (?:{packages})@)',
         r'^((?:Version|Версия) )',
         r'^(> \*\*(?:Release|Релиз) )',
         r'^((?:All seven crates share version|Все семь крейтов имеют версию) )',

@@ -3,7 +3,7 @@
 Portable async primitives and explicitly driven native readiness for Lattice.
 Core depends only on Materia Core; Platform uses portable Cap Potentia. Native backends are opt-in
 at the facade; no runtime is started implicitly. Edition 2024, MSRV 1.100.
-Release 0.2.0; see [CHANGELOG.md](CHANGELOG.md) for release history.
+See [CHANGELOG.md](CHANGELOG.md) for the current release and its verification notes.
 
 ## Workspace map
 
@@ -27,9 +27,10 @@ selectors, `materia-pool` enables shared async slab admission, and
 
 - [RULES.md](RULES.md) — shared architecture, ownership and performance rules.
 - [AGENTS.md](AGENTS.md) — repository workflow and specific constraints.
-- [ARCHITECTURE.md](ARCHITECTURE.md) — runtime, readiness and ownership design.
+- [ARCHITECTURE.md](ARCHITECTURE.md) / [русская версия](ARCHITECTURE.ru.md) — runtime, readiness and ownership design.
 - [README.md](README.md) / [README.ru.md](README.ru.md) — user documentation.
-- [CHANGELOG.md](CHANGELOG.md) — release history.
+- [CHANGELOG.md](CHANGELOG.md) — release history and API migration.
+- [CONTRIBUTING.md](CONTRIBUTING.md) — checks and release workflow.
 - [Cargo.toml](Cargo.toml) — workspace dependencies and metadata.
 - [.github/workflows/ci.yml](.github/workflows/ci.yml) — verification matrix.
 
@@ -62,5 +63,6 @@ cargo tree -e normal -p async-lattice-core --features test-support
 ```
 
 See the CI workflow for packaging and per-platform verification. The
-core dependency assertion permits only the canonical Materia 0.2.0 package.
+core dependency assertion permits only the canonical Materia Core dependency.
 The package check verifies published dependencies without a local registry patch.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the separate archive-consumer check.

@@ -22,6 +22,43 @@ async-lattice = "0.4.0"
 # async-lattice = { version = "0.4.0", features = ["native"] }
 ```
 
+## Quick start
+
+Enable `native` in the installation entry, put the example in `src/main.rs`,
+and run `cargo run`. The pool starts two native workers explicitly. It
+shuts down cleanly after both tasks report completion; no separate executor
+is required.
+
+```rust
+use std::{io, num::NonZeroUsize, sync::mpsc, time::Duration};
+
+use async_lattice::{executor::TaskSpawner, native::ThreadPool};
+
+fn main() -> io::Result<()> {
+    let pool = ThreadPool::new(NonZeroUsize::new(2).unwrap())?;
+    let handle = pool.handle();
+    let (send, receive) = mpsc::channel();
+    for value in [1_u32, 2] {
+        let send = send.clone();
+        let _task = handle.spawn_task(async move {
+            let _ = send.send(value);
+        });
+    }
+    let first = receive
+        .recv_timeout(Duration::from_secs(5))
+        .map_err(io::Error::other)?;
+    let second = receive
+        .recv_timeout(Duration::from_secs(5))
+        .map_err(io::Error::other)?;
+    assert_eq!(first + second, 3);
+    pool.shutdown()
+}
+```
+
+The individual `linux`, `macos` and `windows` features select only their
+matching backend. Use the default facade without any of them for portable
+primitives. `materia-pool` is separate from native readiness.
+
 ## Documentation
 
 - [API reference](https://docs.rs/async-lattice/0.4.0)
@@ -31,7 +68,7 @@ async-lattice = "0.4.0"
 
 Licensed under [MPL-2.0](https://github.com/F000NKKK/async-lattice/blob/main/LICENSE).
 
-### Asynchronous memory leases (unreleased)
+### Asynchronous memory leases
 
 Enable `materia-pool` to use `async_lattice::memory::AsyncSlabPool` with
 an explicitly sized Mem Materia slab. `borrow().await` retains a borrowed
@@ -39,4 +76,4 @@ slot without a per-lease reference-count increment; `acquire().await`
 returns an independently movable owner. Both use the same FIFO admission
 and release storage before waking a waiter. There is no timer, worker,
 fallback allocation or packet copy. Materia initializes slot bytes at
-checkout; contention and initialization costs have not been benchmarked.
+checkout; results depend on slot size and contention.

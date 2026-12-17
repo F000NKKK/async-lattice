@@ -1,6 +1,6 @@
 # Async Lattice architecture
 
-Async Lattice 0.3.0 uses Rust 1.100+, edition 2024, and Cargo resolver 3.
+See the [changelog](CHANGELOG.md) for the current release. Async Lattice uses Rust 1.100+, edition 2024, and Cargo resolver 3.
 
 [Русский](ARCHITECTURE.ru.md) · [Overview](README.md) · [Shared rules](RULES.md)
 
@@ -50,7 +50,7 @@ with the workspace MSRV. It checks Cargo metadata without resolving external
 dependencies: the seven workspace members, required normal and test-only
 edges, absence of build dependencies, internal package identity, target-specific
 backend and libc declarations, empty default features, and exact native and
-test-support forwarding. Core has exactly one normal dependency, Materia Core; Platform has none.
+test-support forwarding. Core has exactly one normal dependency, Materia Core; Platform has one, Cap Potentia.
 Neither has dev/build dependencies. Resolved core-tree checks remain in CI.
 
 Run locally with Python 3 and Cargo:
@@ -67,8 +67,10 @@ requires platform tests.
 
 ## Native platform release gate
 
-Native Async and Transport releases require Linux,
-Windows and macOS support with the same public provider contracts.
+Native verification targets Linux, Windows and macOS with the same public
+provider contracts. Record the platform coverage of each release; never
+interpret cross-compilation as a native test. The 0.4.0 release notes
+record the platform exception for that release.
 A platform selector alone is not evidence of support. Each platform
 must run real loopback TCP and UDP, readiness cancellation, independent
 read/write waiters, monotonic deadlines, scheduler wakeups, and teardown
@@ -193,7 +195,9 @@ migrating to the new Async Lattice workspace.
 
 ### Published Materia dependency
 
-Core and native packages use Mem Materia 0.4.0 from crates.io. The lockfile
+Core uses Mem Materia Core 0.4.0 from crates.io; the optional facade pool uses
+Mem Materia Native 0.4.0. The native Async backend uses Materia only in tests.
+The lockfile
 records the published registry checksums. Architecture checks reject all Git
 sources, including the former development revision; the package gate verifies
 the resolved versions and normalized registry manifests.

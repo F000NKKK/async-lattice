@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import tomllib
@@ -15,6 +16,17 @@ FACADE = "async-lattice"
 RUST_EXAMPLE = re.compile(r"^\x60{3}rust\s*\n(.*?)^\x60{3}$", re.MULTILINE | re.DOTALL)
 LOOPBACK_TEST = "native_materia_readiness"
 LOOPBACK_CASE = "portable_readiness_receives_directly_into_a_reusable_materia_slot"
+ALL_BACKENDS = {"linux": "linux", "macos": "darwin", "windows": "windows"}
+BASE_CRATE_EXAMPLES = (FACADE, f"{FACADE}-core", f"{FACADE}-platform", f"{FACADE}-backend-native")
+
+
+def crate_examples(target=None):
+    if target is None:
+        target = {"linux": "linux", "darwin": "macos", "win32": "windows"}.get(sys.platform)
+    if target not in ALL_BACKENDS:
+        raise SystemExit(f"No native README examples for {target!r}.")
+    return (*BASE_CRATE_EXAMPLES, f"{FACADE}-backend-{ALL_BACKENDS[target]}")
+
 
 
 def cargo_graph(directory, *args):
@@ -71,6 +83,9 @@ windows = ["async-lattice/windows"]
 materia-pool = ["async-lattice/materia-pool"]
 """
     dependency = f'async-lattice = {{ version = "={version}" }}'
+    dependency += "".join(
+        f'\n{name} = "={version}"' for name in crate_examples() if name != FACADE
+    )
     return dependency + f"\n{features}\n[patch.crates-io]\n{patch}\n", manifests
 
 
@@ -86,11 +101,15 @@ def verify_archive_resolution(crate, manifests):
         raise SystemExit(f"Consumer did not resolve exactly the staged Async archives: {actual}")
 
 
-def run_examples(crate, packaged):
+def run_examples(crate, packaged, manifests=None):
     bins = crate / "src" / "bin"
     bins.mkdir(parents=True)
-    for name, readme in (("quick_start_en", "README.md"), ("quick_start_ru", "README.ru.md")):
-        examples = RUST_EXAMPLE.findall((ROOT / readme).read_text(encoding="utf-8"))
+    sources = [("quick_start_en", ROOT / "README.md"), ("quick_start_ru", ROOT / "README.ru.md")]
+    for name in crate_examples():
+        directory = manifests[name].parent if manifests else ROOT / "crates" / name
+        sources.append((name.replace("-", "_") + "_quick_start", directory / "README.md"))
+    for name, readme in sources:
+        examples = RUST_EXAMPLE.findall(readme.read_text(encoding="utf-8"))
         if len(examples) != 1:
             raise SystemExit(f"{readme}: expected exactly one runnable Rust quick start")
         (bins / f"{name}.rs").write_text(examples[0], encoding="utf-8")
@@ -101,7 +120,7 @@ def run_examples(crate, packaged):
             check=True,
             timeout=120,
         )
-        print(f"{readme}: quick start compiled and ran", flush=True)
+        print(f"{name}: quick start compiled and ran", flush=True)
 
 
 def run_archive_loopback(crate, manifest):
@@ -137,6 +156,10 @@ def main():
         else:
             path = json.dumps(str(ROOT / "crates" / FACADE), ensure_ascii=False)
             dependency = f'async-lattice = {{ path = {path}, features = ["native"] }}'
+            dependency += "".join(
+                f"\n{name} = {{ path = {json.dumps(str(ROOT / 'crates' / name), ensure_ascii=False)} }}"
+                for name in crate_examples() if name != FACADE
+            )
         (crate / "Cargo.toml").write_text(
             '[package]\nname = "async-readme-examples"\nversion = "0.0.0"\n'
             'edition = "2024"\nrust-version = "1.100"\npublish = false\n'
@@ -149,7 +172,7 @@ def main():
         if packaged:
             verify_archive_resolution(crate, manifests)
             print(f"Consumer resolved all {len(manifests)} staged Async archives", flush=True)
-        run_examples(crate, packaged)
+        run_examples(crate, packaged, manifests if packaged else None)
         if packaged:
             run_archive_loopback(crate, manifests[FACADE])
 

@@ -20,6 +20,29 @@ Version 0.4.0 requires Rust 1.100.0 or newer (edition 2024).
 async-lattice-backend-native = "0.4.0"
 ```
 
+## Quick start
+
+On **Linux, macOS or Windows**, paste this into `src/main.rs` and run `cargo run`. Drive the shared reactor directly when you only need readiness and deadlines.
+
+```rust
+use std::{
+    io,
+    time::{Duration, Instant},
+};
+
+use async_lattice_backend_native::Reactor;
+
+fn main() -> io::Result<()> {
+    let reactor = Reactor::new()?;
+    let start = Instant::now();
+    let wake = start + Duration::from_millis(1);
+    let deadline = start + Duration::from_secs(5);
+    reactor.block_on_until(deadline, reactor.sleep_until(wake))?;
+    assert!(Instant::now() >= wake);
+    Ok(())
+}
+```
+
 ## Documentation
 
 - [API reference](https://docs.rs/async-lattice-backend-native/0.4.0)

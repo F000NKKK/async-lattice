@@ -20,6 +20,30 @@ Version 0.4.0 requires Rust 1.100.0 or newer (edition 2024).
 async-lattice-backend-windows = "0.4.0"
 ```
 
+## Quick start
+
+On **Windows**, paste this into `src/main.rs` and run `cargo run`. Run the WSAPoll-based runtime directly on Windows. Event waits are separate; `Reactor::wait_event` requires a real Windows event handle with SYNCHRONIZE access.
+
+```rust
+use std::{
+    io,
+    time::{Duration, Instant},
+};
+
+use async_lattice_backend_windows::Runtime;
+
+fn main() -> io::Result<()> {
+    let mut runtime = Runtime::new()?;
+    let handle = runtime.handle();
+    let start = Instant::now();
+    let wake = start + Duration::from_millis(1);
+    let deadline = start + Duration::from_secs(5);
+    runtime.block_on_until(deadline, handle.reactor().sleep_until(wake))?;
+    assert!(Instant::now() >= wake);
+    Ok(())
+}
+```
+
 ## Documentation
 
 - [API reference](https://docs.rs/async-lattice-backend-windows/0.4.0)

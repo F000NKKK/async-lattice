@@ -20,6 +20,24 @@ Version 0.4.0 requires Rust 1.100.0 or newer (edition 2024).
 async-lattice-core = "0.4.0"
 ```
 
+## Quick start
+
+This example uses the permit fast path without a runtime. Paste it into
+`src/main.rs` and run `cargo run`. For async code, replace `try_acquire()`
+with `acquire().await` inside a future driven by your application.
+
+```rust
+use async_lattice_core::runtime::semaphore::Semaphore;
+
+fn main() {
+    let semaphore = Semaphore::new(1);
+    let permit = semaphore.try_acquire().expect("a free permit");
+    assert!(semaphore.try_acquire().is_err());
+    drop(permit);
+    assert_eq!(semaphore.available_permits(), 1);
+}
+```
+
 ## Documentation
 
 - [API reference](https://docs.rs/async-lattice-core/0.4.0)

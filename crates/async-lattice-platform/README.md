@@ -20,7 +20,7 @@ Version 0.4.0 requires Rust 1.100.0 or newer (edition 2024).
 async-lattice-platform = "0.4.0"
 ```
 
-## Capability contract
+## Quick start
 
 `IO_READINESS` describes an initialized provider's ability to register I/O
 sources and wake waiters on observed readiness. It does not identify an OS
@@ -29,8 +29,22 @@ API or guarantee readiness for every possible source.
 ```rust
 use async_lattice_platform::{Capability, CapabilityProvider};
 
-fn supports_readiness(provider: &impl CapabilityProvider<Set = Capability>) -> bool {
-    provider.supports(Capability::IO_READINESS)
+struct ProviderSnapshot(Capability);
+
+impl CapabilityProvider for ProviderSnapshot {
+    type Set = Capability;
+
+    fn capabilities(&self) -> Self::Set {
+        self.0
+    }
+}
+
+fn main() {
+    // A snapshot demonstrates the contract without starting a native backend.
+    let unavailable = ProviderSnapshot(Capability::empty());
+    let ready = ProviderSnapshot(Capability::IO_READINESS);
+    assert!(!unavailable.supports(Capability::IO_READINESS));
+    assert!(ready.require(Capability::IO_READINESS).is_ok());
 }
 ```
 

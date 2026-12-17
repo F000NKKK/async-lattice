@@ -27,10 +27,14 @@ Contributions are licensed under [MPL-2.0](LICENSE).
 
 ## Prepared workspace releases
 
-After the release commit passes CI, use `bash scripts/release.sh --publish-all --no-bump`
+After reviewing candidate CI and documenting any explicit platform exception, use `bash scripts/release.sh --publish-all --no-bump`
 from a clean checkout of that commit. It verifies the locked graph, publishes only
 missing crate versions in dependency order, and delegates to `gh_release.sh` for
 one `v.X.Y.Z` tag. Use `--dry-run` to inspect the plan; a registry request error
 must stop the operation rather than be treated as an unpublished version.
 The preflight also rebuilds a separate consumer from the workspace package
-archives and runs both README examples plus the native UDP/Materia test.
+archives and runs both repository README examples, all crate examples applicable
+to the host, and the native UDP/Materia test. Check the source examples with `python3 scripts/check_readme_examples.py`;
+after building workspace archives, use `python3 scripts/check_readme_examples.py --packaged`.
+The archive consumer stages Async locally; its published foundation dependencies
+still resolve from the registry.

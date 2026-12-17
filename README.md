@@ -33,12 +33,9 @@ contract, deadline helpers, a bounded fair semaphore, event channels and
 single-consumer waker registration, one-shot completion and repeatable change
 notifications.
 
-Networking libraries in the Lattice family must not decide which async
-runtime their users get. Embedding a scheduler inside a library forces it on
-every consumer, bloats dependency trees, and makes composition painful. Async
-Lattice inverts that: libraries accept a `BackgroundExecutor` adapter, and
-the application supplies one for whatever runtime it already uses — Tokio,
-`async-io`, `futures::executor`, or a custom one.
+Libraries accept a `BackgroundExecutor` supplied by the application instead of
+starting their own runtime. Lattice applications can use the native
+`RuntimeHandle` for this contract; Async Lattice has no Tokio or async-io dependency.
 
 The core crate depends only on **Mem Materia Core** for memory ownership and
 never spawns a thread, task, or reactor. The public facade optionally exposes
@@ -47,7 +44,7 @@ native readiness.
 The native backends provide epoll/eventfd on Linux, kqueue/EVFILT_USER on
 macOS and Winsock WSAPoll on Windows, explicitly driven by the application. No
 hidden worker or third-party executor is started. The platform `readiness`
-module defines the shared retry contract. The reactor also provides monotonic deadline timers. Native platform support is subject to the per-platform CI release gate.
+module defines the shared retry contract. The reactor also provides monotonic deadline timers.
 
 ## Workspace architecture
 
@@ -82,7 +79,7 @@ pool is provided. A Windows IOCP completion backend remains a future extension.
   handoffs, and multi-release cascades are covered by deterministic
   interleaving tests — no wall-clock sleeps, no flaky timing.
 - **🧩 Family-integrated**: Lattice crates consume these primitives through
-  stable re-exports, so the whole ecosystem shares one reviewed contract
+  canonical re-exports, so the whole ecosystem shares one reviewed contract
   instead of duplicating subtle async plumbing.
 
 The workspace uses published Mem Materia 0.4.0 and Cap Potentia 0.1.0.
@@ -128,8 +125,10 @@ crates.io source, without a local patch.
 | **Deadlines** (`Sleep`, `timeout`, `TimeoutError`) | ✅ | ✅ | ✅ |
 | **Semaphore** (`Semaphore`, `Permit`, `OwnedPermit`, ...) | ✅ | ✅ | ✅ |
 
-The core is pure `std`; native I/O is isolated in backend crates. Platform CI
-runs the full test matrix on Linux, Windows, and macOS.
+Core uses `std` and Mem Materia Core. Native I/O lives in separate backends.
+For 0.4.0, native CI passed on Linux and Windows; macOS was cross-checked,
+but its native runner was unavailable during release preparation. Cross-checking
+is not a native runtime test.
 
 ## 📦 Installation
 
@@ -155,7 +154,18 @@ All seven crates share version 0.4.0.
 
 ## 🎓 Quick Start
 
-Enable the `native` feature from the installation example and put the following in `src/main.rs`. The runtime runs on the calling thread; it does not start a worker.
+Create a binary crate, enable the native backend, and put the example in
+`src/main.rs`:
+
+```sh
+cargo new async-demo
+cd async-demo
+cargo add async-lattice@0.4.0 --features native
+```
+
+Run `cargo run`. The example acquires and releases a permit and runs a timer
+on the calling thread. For parallel execution, see the
+[ThreadPool quick start](crates/async-lattice/README.md#quick-start).
 
 ```rust
 use std::{
@@ -190,7 +200,7 @@ fn main() -> io::Result<()> {
         assert_eq!(semaphore.available_permits(), 4);
         result
     })?;
-    assert_eq!(result.ok(), Some("done"));
+    assert_eq!(result.map_err(io::Error::other)?, "done");
     Ok(())
 }
 ```
@@ -207,6 +217,19 @@ fn main() -> io::Result<()> {
 | `Sleep` | `async_lattice::runtime::timer` | Single-shot deadline from the executor timer |
 | `timeout`, `TimeoutError` | `async_lattice::runtime::timer` | Race a future against a deadline |
 | `Semaphore`, `Permit`, `OwnedPermit`, `Acquire`, `AcquireOwned`, `TryAcquireError`, `AcquireError` | `async_lattice::runtime::semaphore` | Bounded, FIFO-fair async permit pool |
+| `TaskSpawner`, `TaskSet` | `async_lattice::executor` | Typed task handles and grouped lifetime management |
+| `Runtime`, `ThreadPool` | `async_lattice::native` | Caller-driven runtime and explicit worker pool |
+| `Capability`, `CapabilityProvider` | `async_lattice::platform` | Portable readiness capability |
+| `AsyncSlabPool` | `async_lattice::memory` | Optional reusable Materia buffers |
+
+### Migrating from 0.3
+
+- Timer races return standard `Result<T, TimeoutError>`. Await `Sleep` directly
+  and pass boxed timers to the same generic helpers as concrete timers.
+- Use `Capability::IO_READINESS` instead of OS flags. Implementors declare
+  `type Set = Capability`; CPU detection belongs to Mem Materia.
+- Use the canonical Materia names in `async_lattice::io`. The async pool
+  and its admission error live under the optional `memory` module.
 
 ### Async macros
 
@@ -218,8 +241,8 @@ heap allocation or payload clone is introduced by these macros.
 
 ## 🧪 Testing
 
-Unit tests and the test-support driver compile only under the
-`test-support` feature, so the default build contains no test code:
+The `test-support` feature exposes the deterministic test driver. Run the
+workspace suite with all optional features enabled:
 
 ```bash
 cargo test --workspace --all-features
@@ -242,7 +265,7 @@ The example rotates mode order, checks results, and reports medians and
 p10–p90 across 11 samples without counting runtime startup. It does not
 benchmark DNS resolvers or TUN/TAP throughput.
 
-### Asynchronous memory leases (unreleased)
+### Asynchronous memory leases
 
 Enable `materia-pool` to use `async_lattice::memory::AsyncSlabPool` with
 an explicitly sized Mem Materia slab. `borrow().await` retains a borrowed
@@ -250,7 +273,7 @@ slot without a per-lease reference-count increment; `acquire().await`
 returns an independently movable owner. Both use the same FIFO admission
 and release storage before waking a waiter. There is no timer, worker,
 fallback allocation or packet copy. Materia initializes slot bytes at
-checkout; contention and initialization costs have not been benchmarked.
+checkout; results depend on slot size and contention.
 
 ### Workspace releases
 

@@ -8,6 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [0.4.0] - 2026-12-17
 
+### Breaking changes
+
 - Re-export Materia buffer types under their canonical names only.
   The combined slab-admission error lives in the optional facade memory
   module, not in Async Core.
@@ -27,6 +29,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `IO_READINESS`; the former OS/CPU flags, provider wrapper and selector are
   removed. Discover CPU features directly through Materia.
 
+### Runtime and memory
+
 - Share the native driver loop between the bare reactor, runtime and workers.
   A root with an expired deadline is not polled; its timer registration is
   removed without touching other timers.
@@ -36,6 +40,19 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   panic-isolated cancellation behavior when task admission is closed.
 - The scheduler keeps its existing internal task-slot storage. No new
   generational pool or slab dependency is introduced in 0.4.0.
+
+### Documentation and verification
+
+- Updated both repository quick starts, all seven crate READMEs and the
+  architecture guides for the 0.4 API and feature layout.
+- Release preflight builds all seven archives and runs a separate consumer
+  with both repository quick starts, examples from every applicable crate
+  README, and a UDP receive into a reusable
+  Materia buffer; the foundations resolve from published registry crates.
+- Native Linux and Windows CI, package verification, Rust 1.100 and Miri
+  passed on the runtime candidate. macOS was cross-checked for Apple Silicon;
+  its native job was not run during release preparation because the runner
+  was unavailable.
 
 ## [0.3.0] - 2026-12-17
 

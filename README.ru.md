@@ -32,12 +32,9 @@ runtime, для сетевого стека Lattice. Он содержит ко�
 принадлежащий приложению, помощники дедлайнов и ограниченный справедливый
 семафор, ограниченные каналы событий и регистрацию пробуждения, однократное завершение и повторяемые уведомления.
 
-Сетевые библиотеки семейства Lattice не должны решать за пользователя, какой
-async-runtime тот получит. Встроенный в библиотеку планировщик навязывается
-каждому потребителю, раздувает дерево зависимостей и мешает композиции. Async
-Lattice переворачивает это: библиотеки принимают адаптер `BackgroundExecutor`,
-а приложение предоставляет его для любого runtime, который уже использует —
-Tokio, `async-io`, `futures::executor` или собственный.
+Библиотеки принимают `BackgroundExecutor` от приложения и не запускают
+свой рантайм. В экосистеме Lattice этот контракт реализует нативный
+`RuntimeHandle`; зависимостей от Tokio и async-io у Async Lattice нет.
 
 Ядро зависит только от **Mem Materia Core** для владения памятью и никогда
 не запускает потоки, задачи или реакторы. Фасад опционально предоставляет
@@ -121,8 +118,10 @@ Tokio, `async-io`, `futures::executor` или собственный.
 | **Дедлайны** (`Sleep`, `timeout`, `TimeoutError`) | ✅ | ✅ | ✅ |
 | **Семафор** (`Semaphore`, `Permit`, `OwnedPermit`, ...) | ✅ | ✅ | ✅ |
 
-Ядро использует `std`; нативный I/O изолирован в backend-крейтах. CI гоняет полную
-матрицу тестов на Linux, Windows и macOS.
+Ядро использует `std` и Mem Materia Core. Нативный ввод-вывод изолирован
+в бэкендах. Для 0.4.0 нативный CI прошёл на Linux и Windows; macOS проверена
+кросс-компиляцией, но нативный раннер на этапе подготовки релиза был недоступен.
+Кросс-компиляция не заменяет запуск тестов на macOS.
 
 ## 📦 Установка
 
@@ -148,7 +147,18 @@ async-lattice = "0.4.0"
 
 ## 🎓 Быстрый старт
 
-Включите фичу `native` из примера установки и вставьте код в `src/main.rs`. Runtime работает на вызывающем потоке и сам не запускает воркеры.
+Создайте приложение, подключите нативный бэкенд и вставьте пример в
+`src/main.rs`:
+
+```sh
+cargo new async-demo
+cd async-demo
+cargo add async-lattice@0.4.0 --features native
+```
+
+Запустите `cargo run`. Пример берёт и возвращает разрешение семафора и ждёт
+таймер на вызывающем потоке. Для параллельного запуска см.
+[пример ThreadPool](crates/async-lattice/README.md#quick-start).
 
 ```rust
 use std::{
@@ -183,7 +193,7 @@ fn main() -> io::Result<()> {
         assert_eq!(semaphore.available_permits(), 4);
         result
     })?;
-    assert_eq!(result.ok(), Some("done"));
+    assert_eq!(result.map_err(io::Error::other)?, "done");
     Ok(())
 }
 ```
@@ -200,6 +210,19 @@ fn main() -> io::Result<()> {
 | `Sleep` | `async_lattice::runtime::timer` | Одноразовый дедлайн на таймере executor'а |
 | `timeout`, `TimeoutError` | `async_lattice::runtime::timer` | Гонка future с дедлайном |
 | `Semaphore`, `Permit`, `OwnedPermit`, `Acquire`, `AcquireOwned`, `TryAcquireError`, `AcquireError` | `async_lattice::runtime::semaphore` | Ограниченный FIFO-справедливый пул разрешений |
+| `TaskSpawner`, `TaskSet` | `async_lattice::executor` | Типизированные дескрипторы и управление группой задач |
+| `Runtime`, `ThreadPool` | `async_lattice::native` | Runtime на вызывающем потоке и явный пул воркеров |
+| `Capability`, `CapabilityProvider` | `async_lattice::platform` | Переносимый контракт готовности |
+| `AsyncSlabPool` | `async_lattice::memory` | Опциональные переиспользуемые буферы Materia |
+
+### Переход с 0.3
+
+- Гонки с таймером возвращают стандартный `Result<T, TimeoutError>`. Для
+  `Sleep` используйте `.await`, для boxed-таймеров — те же общие функции.
+- Вместо флагов ОС используйте `Capability::IO_READINESS`. Реализация
+  провайдера задаёт `type Set = Capability`; флаги CPU определяет Materia.
+- В `async_lattice::io` используйте канонические имена Materia.
+  Асинхронный пул и его ошибка выдачи находятся в опциональном модуле `memory`.
 
 ### Асинхронные макросы
 
@@ -211,8 +234,8 @@ fn main() -> io::Result<()> {
 
 ## 🧪 Тестирование
 
-Юнит-тесты и тестовая обвязка компилируются только под feature
-`test-support`, поэтому сборка по умолчанию не содержит тестового кода:
+Фича `test-support` открывает детерминированный тестовый драйвер.
+Запуск тестов всего workspace со всеми опциональными фичами:
 
 ```bash
 cargo test --workspace --all-features
@@ -235,7 +258,7 @@ cargo run --release -p async-lattice --features native --example native_modes_be
 p10–p90 по 11 прогонам без учёта запуска рантайма. Производительность DNS
 и TUN/TAP этот замер не оценивает.
 
-### Асинхронная аренда памяти (ещё не выпущено)
+### Асинхронная аренда памяти
 
 Фича `materia-pool` предоставляет `async_lattice::memory::AsyncSlabPool`
 с явно заданным размером пула Materia. `borrow().await` заимствует слот без

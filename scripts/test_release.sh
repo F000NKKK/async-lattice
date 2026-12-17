@@ -114,6 +114,9 @@ bump > "$tmp/bump.log"
 [[ ! -e "$RELEASE_LOG" ]]
 grep -Fq "## [$next] - " "$repo/CHANGELOG.md"
 grep -Fq "async-lattice = \"$next\"" "$repo/README.md"
+for readme in README.md README.ru.md; do
+    grep -Fq "cargo add async-lattice@$next --features native" "$repo/$readme"
+done
 grep -Fq "Все семь крейтов имеют версию $next." "$repo/README.ru.md"
 for manifest in "$repo/crates/"*/Cargo.toml; do
     grep -Fq "version = \"$next\"" "$manifest"
