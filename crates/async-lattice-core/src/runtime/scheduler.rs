@@ -11,7 +11,7 @@ use std::{
         Arc, Mutex, MutexGuard, PoisonError, Weak,
         atomic::{AtomicBool, AtomicU8, Ordering},
     },
-    task::{Context, Poll, Wake, Waker},
+    task::{Context, Poll, Waker},
 };
 
 use crate::executor::{BackgroundTask, BoxTask, TaskSpawner};
@@ -22,62 +22,9 @@ use super::waker::{drop_panic_payload_guarded, isolate, wake_ref_guarded};
 mod slots;
 use slots::{TaskId, Tasks};
 
-const ACTIVE: u8 = 0;
-const COMPLETED: u8 = 1;
-const CANCELLED: u8 = 2;
-const PANICKED: u8 = 3;
-
-/// Terminal or running state of a scheduled task.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TaskStatus {
-    /// Scheduled or currently running.
-    Active,
-    /// Returned normally.
-    Completed,
-    /// Cancellation requested; the driver will release the future.
-    Cancelled,
-    /// The future panicked while being polled.
-    Panicked,
-}
-
-struct Signal {
-    id: TaskId,
-    queue: Weak<Queue>,
-    status: AtomicU8,
-    // True means a ready entry exists or a producer owns its publication.
-    queued: AtomicBool,
-}
-
-impl Signal {
-    #[inline]
-    fn schedule(&self) {
-        // Every wake participates in the RMW publication order, even when
-        // coalesced. The driver acquires the preceding writes when it
-        // clears this flag immediately before polling.
-        if self.queued.swap(true, Ordering::AcqRel) {
-            return;
-        }
-        if let Some(queue) = self.queue.upgrade() {
-            queue.enqueue(self.id);
-        }
-    }
-
-    fn finish(&self, status: u8) {
-        let _ = self
-            .status
-            .compare_exchange(ACTIVE, status, Ordering::AcqRel, Ordering::Acquire);
-    }
-}
-
-impl Wake for Signal {
-    fn wake(self: Arc<Self>) {
-        self.schedule();
-    }
-
-    fn wake_by_ref(self: &Arc<Self>) {
-        self.schedule();
-    }
-}
+mod signal;
+use signal::{ACTIVE, CANCELLED, COMPLETED, PANICKED, Signal};
+pub use signal::TaskStatus;
 
 struct Work {
     signal: Arc<Signal>,
