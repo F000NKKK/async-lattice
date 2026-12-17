@@ -9,8 +9,10 @@ mod capability;
 mod event_wait;
 mod poller;
 mod reactor;
+#[path = "runtime/lib.rs"]
 mod runtime;
 mod source;
+#[path = "thread_pool/lib.rs"]
 mod thread_pool;
 mod timer;
 
