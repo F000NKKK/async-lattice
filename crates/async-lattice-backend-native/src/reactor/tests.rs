@@ -245,3 +245,45 @@ fn replacing_socket_waker_still_notifies_its_new_owner() {
     assert_eq!(wakes.load(Ordering::SeqCst), 1);
     assert!(matches!(read.as_mut().poll(&mut cx), Poll::Ready(Ok(()))));
 }
+
+#[test]
+fn repeated_timer_poll_keeps_one_registration_and_token() {
+    let reactor = Reactor::new().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut timer = reactor.sleep_until(deadline);
+    let mut cx = Context::from_waker(Waker::noop());
+    assert!(Pin::new(&mut timer).poll(&mut cx).is_pending());
+    let next_token = reactor.0.lock().next_timer;
+
+    for _ in 0..16 {
+        assert!(Pin::new(&mut timer).poll(&mut cx).is_pending());
+        let state = reactor.0.lock();
+        assert_eq!(state.timers.len(), 1);
+        assert_eq!(state.next_timer, next_token);
+    }
+
+    let replacement = Waker::from(Arc::new(TestWake {
+        wakes: Arc::new(AtomicUsize::new(0)),
+        panics: false,
+    }));
+    assert!(
+        Pin::new(&mut timer)
+            .poll(&mut Context::from_waker(&replacement))
+            .is_pending()
+    );
+    {
+        let state = reactor.0.lock();
+        assert_eq!(state.timers.len(), 1);
+        assert_eq!(state.next_timer, next_token);
+        assert!(
+            state
+                .timers
+                .first_key_value()
+                .unwrap()
+                .1
+                .will_wake(&replacement)
+        );
+    }
+    drop(timer);
+    assert!(reactor.0.lock().timers.is_empty());
+}
