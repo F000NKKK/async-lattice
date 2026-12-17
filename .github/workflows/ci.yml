@@ -71,6 +71,9 @@ jobs:
         run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - name: cargo test --workspace (test-support)
         run: cargo test --locked --workspace --all-features
+      - name: Run both README quick starts
+        if: runner.os == 'Linux'
+        run: python3 scripts/check_readme_examples.py
       - name: Runtime benchmark and allocation diagnostics
         if: runner.os == 'Linux'
         run: cargo run --locked --release -p async-lattice-core --example runtime_bench

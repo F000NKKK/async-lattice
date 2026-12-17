@@ -148,44 +148,44 @@ async-lattice = "0.3.0"
 
 ## 🎓 Быстрый старт
 
-```rust
-use std::time::Duration;
+Включите фичу `native` из примера установки и вставьте код в `src/main.rs`. Runtime работает на вызывающем потоке и сам не запускает воркеры.
 
-use async_lattice::{
-    executor::{BackgroundExecutor, BackgroundTask, BoxTask},
-    runtime::{
-        semaphore::Semaphore,
-        timer::timeout,
-    },
+```rust
+use std::{
+    io,
+    time::{Duration, Instant},
 };
 
-struct BlockingSleep;
-impl BackgroundExecutor for BlockingSleep {
-    fn spawn(&self, _task: BoxTask) -> Box<dyn BackgroundTask> {
-        struct Finished;
-        impl BackgroundTask for Finished {
-            fn is_finished(&self) -> bool {
-                true
-            }
-            fn cancel(&self) {}
-        }
-        Box::new(Finished)
-    }
-    fn sleep(&self, duration: Duration) -> BoxTask {
-        Box::pin(async move { std::thread::sleep(duration) })
-    }
+use async_lattice::{
+    native::Runtime,
+    runtime::{semaphore::Semaphore, timer::timeout_at},
+};
+
+fn main() -> io::Result<()> {
+    let mut runtime = Runtime::new()?;
+    let handle = runtime.handle();
+    let deadline = Instant::now() + Duration::from_secs(5);
+
+    let result = runtime.block_on_until(deadline, async {
+        let semaphore = Semaphore::new(4);
+        let permit = semaphore.acquire().await.expect("semaphore open");
+        assert_eq!(semaphore.available_permits(), 3);
+
+        let result = timeout_at(&handle, deadline, async {
+            handle
+                .reactor()
+                .sleep_until(Instant::now() + Duration::from_millis(1))
+                .await;
+            "done"
+        })
+        .await;
+        drop(permit);
+        assert_eq!(semaphore.available_permits(), 4);
+        result
+    })?;
+    assert_eq!(result.ok(), Some("done"));
+    Ok(())
 }
-
-# async fn run() {
-let executor = BlockingSleep;
-let sem = Semaphore::new(4);
-let permit = sem.acquire().await.expect("open");
-assert_eq!(sem.available_permits(), 3);
-drop(permit);
-
-let raced = timeout(&executor, Duration::from_millis(1), async { "done" }).await;
-assert!(matches!(raced, Ok("done")));
-# }
 ```
 
 <a id="поверхность-api"></a>
