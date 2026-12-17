@@ -40,6 +40,9 @@ Materia; Async re-exports its memory types rather than defining duplicates.
   to avoid consumption. Preserve ordering, cancellation and exactly-once
   resource reclamation.
 - **Rustdoc and structure.** Public items need rustdoc; Rust files ≤ 800 lines.
+  A split module lives entirely in its directory: put its entry point in
+  `name/lib.rs` and declare it with `#[path = "name/lib.rs"]`. Do not keep
+  `name.rs` beside `name/`, or use `mod.rs`. Flat modules may use `name.rs`.
 - **No behavior redesigns** without an accepted ADR in YouTrack.
 
 ## Workflow

@@ -127,5 +127,5 @@ pub(crate) fn drop_guarded(waker: Waker) {
 }
 
 #[cfg(all(test, feature = "test-support"))]
-#[path = "waker/tests.rs"]
+#[path = "tests.rs"]
 mod tests;

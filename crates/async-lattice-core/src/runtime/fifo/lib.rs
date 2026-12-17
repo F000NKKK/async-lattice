@@ -299,5 +299,5 @@ impl<T> Drop for Receiver<T> {
 }
 
 #[cfg(all(test, feature = "test-support"))]
-#[path = "fifo/tests.rs"]
+#[path = "tests.rs"]
 mod tests;

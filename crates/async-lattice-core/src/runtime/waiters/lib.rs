@@ -8,7 +8,7 @@ use std::{mem, task::Waker};
 
 use super::waker::wake_guarded;
 
-#[path = "waiters/free_slots.rs"]
+#[path = "free_slots.rs"]
 mod free_slots;
 use free_slots::FreeSlots;
 
@@ -230,5 +230,5 @@ pub fn drop_guarded(waker: Waker) {
 }
 
 #[cfg(all(test, feature = "test-support"))]
-#[path = "waiters/tests.rs"]
+#[path = "tests.rs"]
 mod tests;

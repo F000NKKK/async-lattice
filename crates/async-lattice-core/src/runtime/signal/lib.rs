@@ -182,5 +182,5 @@ impl Drop for ListenerWait<'_> {
 }
 
 #[cfg(all(test, feature = "test-support"))]
-#[path = "signal/tests.rs"]
+#[path = "tests.rs"]
 mod tests;

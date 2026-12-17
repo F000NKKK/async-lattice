@@ -252,5 +252,5 @@ fn discard_waker(waker: Option<Waker>) {
 }
 
 #[cfg(all(test, feature = "test-support"))]
-#[path = "channel/tests.rs"]
+#[path = "tests.rs"]
 mod tests;

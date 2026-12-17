@@ -134,5 +134,5 @@ impl<T> Drop for Wait<'_, T> {
 }
 
 #[cfg(all(test, feature = "test-support"))]
-#[path = "completion/tests.rs"]
+#[path = "tests.rs"]
 mod tests;

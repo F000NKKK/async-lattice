@@ -10,6 +10,7 @@ pub use async_lattice_platform::readiness;
 
 /// Shared asynchronous leases over canonical Materia slabs.
 #[cfg(feature = "materia-pool")]
+#[path = "memory/lib.rs"]
 pub mod memory;
 
 /// Native Linux readiness backend, available with the `native` feature.

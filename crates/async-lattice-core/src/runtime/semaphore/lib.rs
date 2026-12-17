@@ -557,5 +557,5 @@ impl Drop for AcquireOwned {
 }
 
 #[cfg(all(test, feature = "test-support"))]
-#[path = "semaphore/tests.rs"]
+#[path = "tests.rs"]
 mod tests;

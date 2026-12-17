@@ -84,7 +84,9 @@ pub mod io;
 /// Executor-neutral admission and deadline primitives.
 ///
 /// Provides shared admission, timers, event channels and wake registration.
+#[path = "runtime/lib.rs"]
 pub mod runtime;
 
 #[cfg(feature = "test-support")]
+#[path = "testsupport/lib.rs"]
 mod testsupport;

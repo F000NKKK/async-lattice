@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -134,6 +135,18 @@ def violations(metadata):
     return errors
 
 
+def layout_violations(root):
+    errors = []
+    for source in sorted(root.glob("crates/*/src")):
+        for path in sorted(source.rglob("*.rs")):
+            if path.name == "mod.rs":
+                errors.append(f"{path.relative_to(root)}: use lib.rs for directory modules")
+            elif path.with_suffix("").is_dir():
+                entry = path.with_suffix("") / "lib.rs"
+                errors.append(f"{path.relative_to(root)}: use {entry.relative_to(root)}")
+    return errors
+
+
 def fixture():
     packages = [
         {
@@ -166,6 +179,28 @@ class BoundaryTests(unittest.TestCase):
 
     def dependency(self, name, other):
         return next(d for d in self.package(name)["dependencies"] if d["name"] == other)
+
+    def test_compound_modules_keep_their_entry_inside(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "crates" / "sample" / "src"
+            nested = source / "scheduler"
+            nested.mkdir(parents=True)
+            flat = source / "scheduler.rs"
+            flat.touch()
+            (nested / "tests.rs").touch()
+            self.assertTrue(any("scheduler/lib.rs" in e for e in layout_violations(root)))
+            flat.rename(nested / "lib.rs")
+            (source / "single.rs").touch()
+            self.assertEqual(layout_violations(root), [])
+
+    def test_mod_rs_is_not_a_directory_entry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "crates" / "sample" / "src" / "scheduler"
+            source.mkdir(parents=True)
+            (source / "mod.rs").touch()
+            self.assertTrue(any("use lib.rs" in e for e in layout_violations(root)))
 
     def test_allowed(self):
         self.package(FACADE)["features"]["default"] = []
@@ -316,7 +351,7 @@ def main():
         ["cargo", "metadata", "--no-deps", "--format-version", "1"],
         cwd=ROOT, text=True,
     ))
-    errors = violations(metadata)
+    errors = violations(metadata) + layout_violations(ROOT)
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1

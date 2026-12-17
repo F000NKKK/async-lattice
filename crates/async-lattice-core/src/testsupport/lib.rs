@@ -23,7 +23,7 @@ use std::{
 };
 
 #[cfg(all(test, feature = "test-support"))]
-#[path = "testsupport/tests.rs"]
+#[path = "tests.rs"]
 mod tests;
 
 /// Park state: `woken` is set by any waker until the driver consumes it.
