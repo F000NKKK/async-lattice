@@ -2,10 +2,8 @@
 
 use std::{future::Future, io};
 
-pub use mem_materia_core::{
-    Buffer as OwnedBuffer, BufferChain as SegmentedBuffer, Cursor as BufferCursor,
-    RangeError as BufferRangeError, Segment as BufferSegment, SharedBuffer,
-};
+// Keep Materia's canonical names and type identities at the I/O boundary.
+pub use mem_materia_core::{Buffer, BufferChain, Cursor, RangeError, Segment, SharedBuffer};
 
 /// A provider reported more bytes than the operation permitted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -218,7 +216,7 @@ mod tests {
     fn owned_buffer_keeps_allocation_across_layer_ranges() {
         let bytes = b"headpayloadtail".to_vec();
         let pointer = bytes.as_ptr();
-        let mut buffer = OwnedBuffer::new(bytes);
+        let mut buffer = Buffer::new(bytes);
         buffer.retain(4..11).unwrap();
         assert_eq!(buffer.as_ref(), b"payload");
         assert_eq!(buffer.as_ref().as_ptr(), pointer.wrapping_add(4));
@@ -233,11 +231,11 @@ mod tests {
 
     #[test]
     fn owned_buffer_invalid_ranges_preserve_view_and_empty_end() {
-        let mut buffer = OwnedBuffer::new(b"abc".to_vec());
+        let mut buffer = Buffer::new(b"abc".to_vec());
         buffer.retain(1..3).unwrap();
-        assert_eq!(buffer.retain(0..3), Err(BufferRangeError));
+        assert_eq!(buffer.retain(0..3), Err(RangeError));
         let reversed = Range { start: 2, end: 1 };
-        assert_eq!(buffer.retain(reversed), Err(BufferRangeError));
+        assert_eq!(buffer.retain(reversed), Err(RangeError));
         assert_eq!(buffer.as_ref(), b"bc");
         buffer.retain(2..2).unwrap();
         assert!(buffer.is_empty());
@@ -264,7 +262,7 @@ mod tests {
         }
 
         let drops = std::cell::Cell::new(0);
-        let mut buffer = OwnedBuffer::new(Lease {
+        let mut buffer = Buffer::new(Lease {
             bytes: [0; 8],
             drops: &drops,
         });
@@ -298,9 +296,9 @@ mod tests {
         let second = b"defNEXT".to_vec();
         let first_ptr = first.as_ptr();
         let second_ptr = second.as_ptr();
-        let mut input = SegmentedBuffer::new(32, 4);
-        input.push(BufferSegment::new(first)).unwrap();
-        input.push(BufferSegment::new(second)).unwrap();
+        let mut input = BufferChain::new(32, 4);
+        input.push(Segment::new(first)).unwrap();
+        input.push(Segment::new(second)).unwrap();
 
         assert!(input.split_to(11).is_err());
         assert_eq!(input.len(), 10);
@@ -317,14 +315,11 @@ mod tests {
             second_ptr.wrapping_add(3)
         );
         drop(chunks);
-        assert!(matches!(message.pop_front(), Some(BufferSegment::Owned(_))));
-        assert!(matches!(
-            message.pop_front(),
-            Some(BufferSegment::Shared(_))
-        ));
+        assert!(matches!(message.pop_front(), Some(Segment::Owned(_))));
+        assert!(matches!(message.pop_front(), Some(Segment::Shared(_))));
         let suffix = input.pop_front().unwrap();
         assert_eq!(suffix.as_ref(), b"NEXT");
-        assert!(matches!(suffix, BufferSegment::Shared(_)));
+        assert!(matches!(suffix, Segment::Shared(_)));
         assert!(input.is_empty());
     }
 
@@ -334,9 +329,9 @@ mod tests {
         let second = vec![3, 4];
         let first_ptr = first.as_ptr();
         let second_ptr = second.as_ptr();
-        let mut input = SegmentedBuffer::new(4, 2);
-        input.push(BufferSegment::new(first)).unwrap();
-        input.push(BufferSegment::new(second)).unwrap();
+        let mut input = BufferChain::new(4, 2);
+        input.push(Segment::new(first)).unwrap();
+        input.push(Segment::new(second)).unwrap();
 
         assert!(input.split_to(5).is_err());
         assert!(input.split_to(0).unwrap().is_empty());
@@ -346,22 +341,22 @@ mod tests {
         let second = all.pop_front().unwrap();
         assert_eq!(first.as_ref().as_ptr(), first_ptr);
         assert_eq!(second.as_ref().as_ptr(), second_ptr);
-        assert!(matches!(first, BufferSegment::Owned(_)));
-        assert!(matches!(second, BufferSegment::Owned(_)));
+        assert!(matches!(first, Segment::Owned(_)));
+        assert!(matches!(second, Segment::Owned(_)));
         assert!(all.is_empty());
 
-        input.push(BufferSegment::new(vec![5; 4])).unwrap();
-        assert!(input.push(BufferSegment::new(vec![6])).is_err());
+        input.push(Segment::new(vec![5; 4])).unwrap();
+        assert!(input.push(Segment::new(vec![6])).is_err());
         let mut all = input.split_to(4).unwrap();
-        assert!(all.push(BufferSegment::new(vec![7])).is_err());
+        assert!(all.push(Segment::new(vec![7])).is_err());
     }
 
     #[test]
     fn segmented_chunks_preserve_exact_remaining_count() {
-        let mut input = SegmentedBuffer::new(8, 3);
-        input.push(BufferSegment::new(vec![1, 2])).unwrap();
-        input.push(BufferSegment::new(Vec::new())).unwrap();
-        input.push(BufferSegment::new(vec![3])).unwrap();
+        let mut input = BufferChain::new(8, 3);
+        input.push(Segment::new(vec![1, 2])).unwrap();
+        input.push(Segment::new(Vec::new())).unwrap();
+        input.push(Segment::new(vec![3])).unwrap();
         {
             let mut chunks = input.chunks();
             assert_eq!(chunks.len(), 2);
@@ -380,10 +375,10 @@ mod tests {
 
     #[test]
     fn cursor_reads_across_segments_without_flattening() {
-        let mut input = SegmentedBuffer::new(4, 2);
-        input.push(BufferSegment::new(vec![0x12])).unwrap();
-        input.push(BufferSegment::new(vec![0x34, 0x56])).unwrap();
-        let rejected = input.push(BufferSegment::new(vec![0x78])).unwrap_err();
+        let mut input = BufferChain::new(4, 2);
+        input.push(Segment::new(vec![0x12])).unwrap();
+        input.push(Segment::new(vec![0x34, 0x56])).unwrap();
+        let rejected = input.push(Segment::new(vec![0x78])).unwrap_err();
         assert_eq!(rejected.as_ref(), &[0x78]);
         let mut cursor = input.cursor();
         assert_eq!(cursor.read_u16_be(), Some(0x1234));

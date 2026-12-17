@@ -11,7 +11,7 @@ use std::{
     time::Instant,
 };
 
-use async_lattice_core::io::{BufferSegment, SegmentedBuffer};
+use async_lattice_core::io::{BufferChain, Segment};
 use async_lattice_core::runtime::{
     channel::bounded_resync,
     completion::Completion,
@@ -141,12 +141,12 @@ fn registry_case(name: &str, width: usize, cancel_half: bool) {
 // Compare descriptor and ownership work using pre-existing borrowed storage.
 // Both sides include chain construction and destruction; no payload is
 // allocated or copied. These are algorithm comparators, not old Git builds.
-fn chain_with_segments(width: usize) -> SegmentedBuffer<&'static [u8]> {
+fn chain_with_segments(width: usize) -> BufferChain<&'static [u8]> {
     static PAYLOAD: [u8; 64] = [42; 64];
-    let mut chain = SegmentedBuffer::new(width * PAYLOAD.len(), width);
+    let mut chain = BufferChain::new(width * PAYLOAD.len(), width);
     for _ in 0..width {
         chain
-            .push(BufferSegment::new(black_box(PAYLOAD.as_slice())))
+            .push(Segment::new(black_box(PAYLOAD.as_slice())))
             .unwrap();
     }
     chain
@@ -157,7 +157,7 @@ fn memory_cases() {
     measure("memory_single_deque_descriptor", OPERATIONS, || {
         for _ in 0..OPERATIONS {
             let mut queue = std::collections::VecDeque::new();
-            queue.push_back(BufferSegment::new(black_box(PAYLOAD.as_slice())));
+            queue.push_back(Segment::new(black_box(PAYLOAD.as_slice())));
             drop(black_box(queue.pop_front().unwrap()));
         }
     });
@@ -171,7 +171,7 @@ fn memory_cases() {
     // The bare Option is a descriptor-only lower bound, not a bounded chain.
     measure("memory_single_option_descriptor", OPERATIONS, || {
         for _ in 0..OPERATIONS {
-            let mut slot = Some(BufferSegment::new(black_box(PAYLOAD.as_slice())));
+            let mut slot = Some(Segment::new(black_box(PAYLOAD.as_slice())));
             drop(black_box(black_box(&mut slot).take().unwrap()));
         }
     });
@@ -182,23 +182,23 @@ fn memory_cases() {
     measure("memory_single_deque_reused", OPERATIONS, || {
         for _ in 0..OPERATIONS {
             let queue = black_box(&mut queue);
-            queue.push_back(BufferSegment::new(black_box(PAYLOAD.as_slice())));
+            queue.push_back(Segment::new(black_box(PAYLOAD.as_slice())));
             drop(black_box(queue.pop_front().unwrap()));
         }
     });
-    let mut chain = SegmentedBuffer::new(PAYLOAD.len(), 1);
+    let mut chain = BufferChain::new(PAYLOAD.len(), 1);
     measure("memory_single_inline_reused", OPERATIONS, || {
         for _ in 0..OPERATIONS {
             let chain = black_box(&mut chain);
             chain
-                .push(BufferSegment::new(black_box(PAYLOAD.as_slice())))
+                .push(Segment::new(black_box(PAYLOAD.as_slice())))
                 .unwrap();
             drop(black_box(chain.pop_front().unwrap()));
         }
     });
 
     // Length queries on prebuilt exclusive and shared owners.
-    let owned = BufferSegment::new(PAYLOAD.as_slice());
+    let owned = Segment::new(PAYLOAD.as_slice());
     let mut input = chain_with_segments(1);
     let mut prefix = input.split_to(32).unwrap();
     let shared = prefix.pop_front().unwrap();
@@ -226,10 +226,10 @@ fn memory_cases() {
     // Layout varies by owner type and target; stderr leaves the CSV intact.
     eprintln!(
         "memory layout (bytes): segment(slice)={}, chain(slice)={}, segment(Vec)={}, chain(Vec)={}",
-        std::mem::size_of::<BufferSegment<&[u8]>>(),
-        std::mem::size_of::<SegmentedBuffer<&[u8]>>(),
-        std::mem::size_of::<BufferSegment<Vec<u8>>>(),
-        std::mem::size_of::<SegmentedBuffer<Vec<u8>>>(),
+        std::mem::size_of::<Segment<&[u8]>>(),
+        std::mem::size_of::<BufferChain<&[u8]>>(),
+        std::mem::size_of::<Segment<Vec<u8>>>(),
+        std::mem::size_of::<BufferChain<Vec<u8>>>(),
     );
 
     measure("memory_prefix_take_drop", OPERATIONS, || {
@@ -251,7 +251,7 @@ fn memory_cases() {
         measure(&format!("memory_full_rebuild_{width}"), rounds, || {
             for _ in 0..rounds {
                 let mut input = chain_with_segments(width);
-                let mut output = SegmentedBuffer::new(width * 64, width);
+                let mut output = BufferChain::new(width * 64, width);
                 while let Some(segment) = input.pop_front() {
                     output.push(segment).unwrap();
                 }

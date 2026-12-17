@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Re-export Materia buffer types under their canonical names only.
+  The combined slab-admission error lives in the optional facade memory
+  module, not in Async Core.
+
 - Task sets retain concrete cancellation handles and schedule through `TaskSpawner`.
   Dynamic handles must be selected explicitly; no default boxed handle type.
 

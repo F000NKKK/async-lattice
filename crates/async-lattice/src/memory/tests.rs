@@ -5,7 +5,7 @@ use std::{
     task::{Context, Poll, Wake, Waker},
 };
 
-use crate::io::OwnedBuffer;
+use crate::io::Buffer;
 
 fn pool(capacity: usize) -> AsyncSlabPool {
     AsyncSlabPool::new(Layout::from_size_align(64, 64).unwrap(), capacity).unwrap()
@@ -33,7 +33,7 @@ fn borrowed_and_owned_leases_share_one_slot_and_original_address() {
     let mut lease = pool.try_borrow().unwrap();
     let address = lease.as_ref().as_ptr() as usize;
     lease.as_mut()[0] = 9;
-    let mut buffer = OwnedBuffer::new(lease);
+    let mut buffer = Buffer::new(lease);
     buffer.retain(0..1).unwrap();
     assert_eq!(buffer.as_ref(), &[9]);
     assert!(matches!(

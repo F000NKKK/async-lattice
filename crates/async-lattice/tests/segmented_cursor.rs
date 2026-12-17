@@ -1,6 +1,6 @@
 use std::cell::Cell;
 
-use async_lattice::io::{BufferSegment, SegmentedBuffer};
+use async_lattice::io::{BufferChain, Segment};
 
 #[derive(Debug)]
 struct Chunk<'a>(&'a Cell<usize>, &'static [u8]);
@@ -18,12 +18,12 @@ fn length_prefixed_records_read_headers_once_and_skip_their_payloads() {
     let second = Cell::new(0);
     // Two complete records and one incomplete length field, delivered with
     // the second record's header split between storage owners.
-    let mut buffer = SegmentedBuffer::new(10, 2);
+    let mut buffer = BufferChain::new(10, 2);
     buffer
-        .push(BufferSegment::new(Chunk(&first, b"\0\x02ab\0")))
+        .push(Segment::new(Chunk(&first, b"\0\x02ab\0")))
         .unwrap();
     buffer
-        .push(BufferSegment::new(Chunk(&second, b"\x03cde\x01")))
+        .push(Segment::new(Chunk(&second, b"\x03cde\x01")))
         .unwrap();
     first.set(0);
     second.set(0);
@@ -53,12 +53,12 @@ fn length_prefixed_records_read_headers_once_and_skip_their_payloads() {
 fn fixed_width_fields_read_across_four_owners_without_consuming_the_next_byte() {
     const FIELD: &[u8; 64] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz+/";
     let reads: [Cell<usize>; 5] = std::array::from_fn(|_| Cell::new(0));
-    let mut buffer = SegmentedBuffer::new(65, 5);
+    let mut buffer = BufferChain::new(65, 5);
     let (parts, remainder) = FIELD.as_chunks::<16>();
     assert!(remainder.is_empty());
     let parts = parts.iter().map(<[u8; 16]>::as_slice).chain([&b"!"[..]]);
     for (count, part) in reads.iter().zip(parts) {
-        buffer.push(BufferSegment::new(Chunk(count, part))).unwrap();
+        buffer.push(Segment::new(Chunk(count, part))).unwrap();
         count.set(0);
     }
 
@@ -81,9 +81,9 @@ fn fixed_width_fields_read_across_four_owners_without_consuming_the_next_byte() 
 #[test]
 fn dynamic_fields_reuse_destination_without_partial_writes_on_short_input() {
     let reads: [Cell<usize>; 3] = std::array::from_fn(|_| Cell::new(0));
-    let mut buffer = SegmentedBuffer::new(10, 3);
+    let mut buffer = BufferChain::new(10, 3);
     for (count, part) in reads.iter().zip([&b"!ab"[..], &b"cdef"[..], &b"gh?"[..]]) {
-        buffer.push(BufferSegment::new(Chunk(count, part))).unwrap();
+        buffer.push(Segment::new(Chunk(count, part))).unwrap();
         count.set(0);
     }
 

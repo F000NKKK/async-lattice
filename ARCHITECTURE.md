@@ -20,8 +20,7 @@ Backend splits reflect actual provider and dependency boundaries, not one crate
 per primitive.
 
 Generic memory ownership belongs to Mem Materia; scheduling, readiness and
-I/O contracts belong to Async Lattice. The I/O module directly re-exports Materia memory types under existing Async
-names. Do not introduce parallel generic memory primitives.
+I/O contracts belong to Async Lattice. The I/O module directly re-exports the canonical Materia names. Do not introduce parallel generic memory primitives.
 
 Inspection of task, queue and buffer state borrows the owner wherever the
 invariants permit. Consuming traversal is reserved for actual task/lease
@@ -95,7 +94,7 @@ cryptographic implementation already provides zero-copy I/O.
 - Storage owners (vectors, slab leases, or native receive allocations)
   move across asynchronous boundaries. Ownership retains the underlying
   storage until the last consumer or outstanding I/O has finished.
-- `async_lattice::io::OwnedBuffer<B>` is a re-export of Materia's
+- `async_lattice::io::Buffer<B>` is a re-export of Materia's
   move-only range adapter. It accepts existing owners and narrows a view
   without copying. It is not a new allocator or a mandatory refcount.
 - `Registered::read_owned` moves a caller-selected initialized storage owner
@@ -120,23 +119,24 @@ cryptographic implementation already provides zero-copy I/O.
 - Limits and backpressure follow storage ownership, including cancellation
   and partial I/O. No borrowed view may outlive its allocation.
 
-A full nonempty `SegmentedBuffer::split_to` transfers the existing descriptor
+A full nonempty `BufferChain::split_to` transfers the existing descriptor
 queue and original storage owners rather than rebuilding the queue. A zero
 request leaves the source unchanged. Borrowed `chunks` retains its exact
 remaining segment count without materializing payload bytes.
 
 Migration is incremental: unify published Materia versions across dependent repositories,
 then introduce owned-buffer I/O and pooled receive paths, integrate stream
-and packet codecs, and migrate HTTP/DNS/QUIC message ownership. Keep existing
-APIs as compatibility adapters until the new path is verified. Measure
+and packet codecs, and migrate HTTP/DNS/QUIC message ownership. Use canonical
+APIs rather than layering compatibility aliases on top. Measure
 allocation counts, copied bytes, throughput and latency; pointer-identity
 and lease-release tests guard the unchanged-byte handoff.
 
 ## Canonical memory types
 
 Async Core uses the published `mem-materia-core` 0.4.0 dependency with defaults disabled.
-The six former Async definitions are removed; existing I/O names are direct
-re-exports, not wrappers. Core has no executor dependency. Platform remains
+The I/O boundary re-exports the six types under their canonical Materia names,
+without compatibility aliases. Async slab admission and its combined error
+belong to the optional facade module. Core has no executor dependency. Platform remains
 independent. Verify the ordinary CI matrix and package availability before
 publishing; dependent repositories must coordinate Materia versions. The changed
 canonical type identity and error/Debug representations require downstream

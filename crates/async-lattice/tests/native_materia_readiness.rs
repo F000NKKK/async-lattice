@@ -16,7 +16,7 @@ use std::{
 };
 
 use async_lattice::{
-    io::OwnedBuffer,
+    io::Buffer,
     memory::AsyncSlabPool,
     native::Reactor,
     platform::{Capability, CapabilityProvider},
@@ -37,7 +37,7 @@ fn portable_readiness_receives_directly_into_a_reusable_materia_slot() {
     assert!(read.as_mut().poll(&mut cx).is_pending());
 
     let pool = AsyncSlabPool::new(Layout::from_size_align(64, 64).unwrap(), 1).unwrap();
-    let mut buffer = OwnedBuffer::new(pool.try_acquire().unwrap());
+    let mut buffer = Buffer::new(pool.try_acquire().unwrap());
     let original = buffer.as_ref().as_ptr();
     assert_eq!(original.addr() % 64, 0);
     assert_eq!(pool.available(), 0);

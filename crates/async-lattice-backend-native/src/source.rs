@@ -6,7 +6,7 @@ use std::{
 };
 
 use async_lattice_core::{
-    io::OwnedBuffer,
+    io::Buffer,
     runtime::{waiters::drop_guarded, waker::wake_guarded},
 };
 use async_lattice_platform::readiness::{Interest, ReadySource, retry_io};
@@ -71,7 +71,7 @@ impl<T: Send + Sync> Registered<T> {
         &self,
         mut owner: B,
         mut operation: impl FnMut(&T, &mut [u8]) -> io::Result<(usize, R)>,
-    ) -> io::Result<(OwnedBuffer<B>, R)>
+    ) -> io::Result<(Buffer<B>, R)>
     where
         B: AsRef<[u8]> + AsMut<[u8]> + Send,
     {
@@ -86,7 +86,7 @@ impl<T: Send + Sync> Registered<T> {
         if count > capacity {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        let mut received = OwnedBuffer::new(owner);
+        let mut received = Buffer::new(owner);
         received
             .retain(0..count)
             .map_err(|_| io::ErrorKind::InvalidData)?;
