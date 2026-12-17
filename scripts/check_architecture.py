@@ -8,14 +8,14 @@ import sys
 import tempfile
 import unittest
 
+from check_packages import MATERIA, MATERIA_NATIVE, MATERIA_PACKAGES, SOURCE, check_materia, read_materia_version
+
 ROOT = Path(__file__).resolve().parents[1]
 FACADE = "async-lattice"
 CORE = FACADE + "-core"
 PLATFORM = FACADE + "-platform"
-MATERIA = "mem-materia-core"
-MATERIA_NATIVE = "mem-materia-backend-native"
-MATERIA_SOURCE = "registry+https://github.com/rust-lang/crates.io-index"
-MATERIA_REQUIREMENT = "^0.4.0"
+MATERIA_SOURCE = SOURCE
+MATERIA_REQUIREMENT = "^" + read_materia_version(ROOT)
 CAP = "cap-potentia"
 CAP_REQUIREMENT = "^0.1.0"
 NATIVE = FACADE + "-backend-native"
@@ -340,12 +340,62 @@ class BoundaryTests(unittest.TestCase):
         self.assertTrue(any("boundary review" in e for e in violations(self.data)))
 
 
+class MateriaPackageTests(unittest.TestCase):
+    def manifest(self, core='version = "0.5.0"', native='version = "0.5.0"'):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "Cargo.toml").write_text(
+                f"[workspace.dependencies]\n{MATERIA} = {{ {core} }}\n"
+                f"{MATERIA_NATIVE} = {{ {native} }}\n",
+                encoding="utf-8",
+            )
+            return read_materia_version(root)
+
+    def test_published_version_can_be_bumped_in_one_place(self):
+        self.assertEqual(self.manifest(), "0.5.0")
+
+    def test_manifest_cannot_mix_materia_versions(self):
+        with self.assertRaisesRegex(SystemExit, "versions must match"):
+            self.manifest(native='version = "0.4.0"')
+
+    def test_development_pin_is_not_a_release_version(self):
+        with self.assertRaisesRegex(SystemExit, "published crates.io version"):
+            self.manifest(core='version = "0.5.0", path = "../materia"')
+
+    def graph(self):
+        return {"packages": [
+            {"name": name, "version": "0.5.0", "source": SOURCE, "id": name}
+            for name in sorted(MATERIA_PACKAGES)
+        ]}
+
+    def test_resolved_graph_accepts_one_registry_family(self):
+        check_materia(self.graph(), "0.5.0")
+
+    def test_resolved_graph_rejects_mixed_version_and_duplicate(self):
+        graph = self.graph()
+        graph["packages"][0]["version"] = "0.4.0"
+        with self.assertRaisesRegex(SystemExit, "unexpected Materia package"):
+            check_materia(graph, "0.5.0")
+        graph["packages"].append(graph["packages"][0].copy())
+        with self.assertRaisesRegex(SystemExit, "exactly one"):
+            check_materia(graph, "0.5.0")
+
+    def test_resolved_graph_rejects_local_patch(self):
+        graph = self.graph()
+        graph["packages"][0]["source"] = None
+        with self.assertRaisesRegex(SystemExit, "unexpected Materia package"):
+            check_materia(graph, "0.5.0")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
-        suite = unittest.defaultTestLoader.loadTestsFromTestCase(BoundaryTests)
+        suite = unittest.TestSuite(
+            unittest.defaultTestLoader.loadTestsFromTestCase(case)
+            for case in (BoundaryTests, MateriaPackageTests)
+        )
         return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
     metadata = json.loads(subprocess.check_output(
         ["cargo", "metadata", "--no-deps", "--format-version", "1"],
