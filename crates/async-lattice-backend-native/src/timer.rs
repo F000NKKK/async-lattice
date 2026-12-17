@@ -49,6 +49,16 @@ impl<R: Borrow<Reactor>> SleepUntil<R> {
         }
     }
 
+    fn take_registration(
+        token: &mut Option<u64>,
+        deadline: Instant,
+        state: &mut crate::reactor::State,
+    ) -> Option<std::task::Waker> {
+        token
+            .take()
+            .and_then(|token| state.timers.remove(&(deadline, token)))
+    }
+
     fn remove(&mut self) {
         if let Some(token) = self.token.take() {
             let old = self
@@ -81,9 +91,8 @@ impl<R: Borrow<Reactor> + Unpin> Future for SleepUntil<R> {
             let mut state = reactor.lock();
             // The deadline can elapse while acquiring the queue lock.
             if Instant::now() >= deadline {
-                let old = state.timers.remove(&(deadline, token));
+                let old = Self::take_registration(&mut this.token, deadline, &mut state);
                 drop(state);
-                this.token = None;
                 if let Some(old) = old {
                     drop_guarded(old);
                 }
@@ -101,10 +110,7 @@ impl<R: Borrow<Reactor> + Unpin> Future for SleepUntil<R> {
         let waker = cx.waker().clone();
         let mut state = reactor.lock();
         if Instant::now() >= deadline {
-            let old = this
-                .token
-                .take()
-                .and_then(|token| state.timers.remove(&(deadline, token)));
+            let old = Self::take_registration(&mut this.token, deadline, &mut state);
             drop(state);
             drop_guarded(waker);
             if let Some(old) = old {
