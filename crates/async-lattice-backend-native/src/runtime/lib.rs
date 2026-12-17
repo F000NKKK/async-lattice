@@ -31,7 +31,7 @@ pub struct Runtime {
 /// cannot keep the scheduler alive after its owning runtime is dropped.
 #[derive(Clone)]
 pub struct RuntimeHandle {
-    pub(crate) spawner: Spawner,
+    spawner: Spawner,
     reactor: Reactor,
 }
 

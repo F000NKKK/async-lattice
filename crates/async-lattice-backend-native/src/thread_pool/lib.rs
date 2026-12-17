@@ -14,11 +14,7 @@ use std::{
 
 use async_lattice_core::{
     executor::TaskSpawner,
-    runtime::{
-        oneshot,
-        scheduler::{Spawner, TaskHandle},
-        waker::drop_panic_payload_guarded,
-    },
+    runtime::{oneshot, scheduler::TaskHandle, waker::drop_panic_payload_guarded},
 };
 
 use crate::{Runtime, RuntimeHandle};
@@ -69,7 +65,6 @@ struct Handles {
 #[derive(Clone)]
 pub struct ThreadPoolHandle {
     handles: Weak<Handles>,
-    fallback: Spawner,
 }
 
 impl ThreadPool {
@@ -115,7 +110,6 @@ impl ThreadPool {
     pub fn handle(&self) -> ThreadPoolHandle {
         ThreadPoolHandle {
             handles: Arc::downgrade(&self.handles),
-            fallback: self.handles.workers[0].spawner.clone(),
         }
     }
 
@@ -178,7 +172,7 @@ impl TaskSpawner for ThreadPoolHandle {
         if let Some(worker) = self.next_worker() {
             worker.spawn_task(task)
         } else {
-            self.fallback.spawn_task(task)
+            TaskHandle::cancel_unsubmitted(task)
         }
     }
 }

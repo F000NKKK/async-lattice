@@ -204,6 +204,33 @@ fn worker_timers_and_shutdown_use_their_native_drivers() {
 }
 
 #[test]
+fn detached_pool_handle_discards_unsubmitted_future_on_the_caller() {
+    struct DropProbe(mpsc::Sender<thread::ThreadId>);
+
+    impl Drop for DropProbe {
+        fn drop(&mut self) {
+            self.0.send(thread::current().id()).unwrap();
+            panic!("a rejected future can have a panicking destructor");
+        }
+    }
+
+    let owner = ThreadPool::new(NonZeroUsize::MIN).unwrap();
+    let handle = owner.handle().clone();
+    owner.shutdown().unwrap();
+    assert!(handle.next_worker().is_none());
+
+    let (notice, dropped) = mpsc::channel();
+    let probe = DropProbe(notice);
+    let task = handle.spawn_task(async move {
+        pending::<()>().await;
+        drop(probe);
+    });
+    assert_eq!(task.status(), TaskStatus::Cancelled);
+    assert_eq!(dropped.try_recv().unwrap(), thread::current().id());
+    assert_eq!(dropped.try_recv(), Err(mpsc::TryRecvError::Disconnected));
+}
+
+#[test]
 fn separate_workers_read_independent_loopback_udp_sockets() {
     use std::{io::ErrorKind, net::UdpSocket};
 

@@ -69,6 +69,21 @@ impl Queue {
 pub struct TaskHandle(Arc<Signal>);
 
 impl TaskHandle {
+    /// Discards an unsubmitted task without polling it and returns a cancelled handle.
+    ///
+    /// Executors can use this when they cannot admit a task. The future is
+    /// released immediately, and panics in its destructor are isolated.
+    /// No scheduler, driver or pinned allocation is retained by the handle.
+    pub fn cancel_unsubmitted(future: impl Future<Output = ()> + Send + 'static) -> Self {
+        isolate(move || drop(future));
+        Self(Arc::new(Signal {
+            id: TaskId::INVALID,
+            queue: Weak::new(),
+            status: AtomicU8::new(CANCELLED),
+            queued: AtomicBool::new(false),
+        }))
+    }
+
     /// Reads the task's current status.
     pub fn status(&self) -> TaskStatus {
         match self.0.status.load(Ordering::Acquire) {
@@ -131,14 +146,7 @@ impl Spawner {
                 return TaskHandle(signal);
             }
         }
-        // No driver can own this task. Destroy it outside scheduler locks.
-        isolate(move || drop(future));
-        TaskHandle(Arc::new(Signal {
-            id: TaskId::INVALID,
-            queue: Weak::new(),
-            status: AtomicU8::new(CANCELLED),
-            queued: AtomicBool::new(false),
-        }))
+        TaskHandle::cancel_unsubmitted(future)
     }
 }
 
