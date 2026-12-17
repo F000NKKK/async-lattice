@@ -146,7 +146,8 @@ impl TaskSpawner for RuntimeHandle {
 
 impl BackgroundExecutor for RuntimeHandle {
     fn spawn(&self, task: BoxTask) -> Box<dyn BackgroundTask> {
-        Box::new(self.spawn_task(task))
+        // The future is already pinned and erased; do not box it again.
+        Box::new(self.spawner.spawn_boxed(task))
     }
 
     fn sleep(&self, duration: Duration) -> BoxTask {
