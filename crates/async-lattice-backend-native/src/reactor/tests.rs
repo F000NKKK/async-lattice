@@ -222,7 +222,7 @@ fn replacing_socket_waker_still_notifies_its_new_owner() {
     let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     socket.set_nonblocking(true).unwrap();
     let registered = reactor.register(socket).unwrap();
-    let token = *reactor.0.lock().entries.keys().next().unwrap();
+    let peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     let drops = Arc::new(AtomicUsize::new(0));
     let wakes = Arc::new(AtomicUsize::new(0));
     let mut read = async_lattice_core::pin!(registered.ready(Interest::Read));
@@ -241,9 +241,22 @@ fn replacing_socket_waker_still_notifies_its_new_owner() {
     let mut cx = Context::from_waker(&waker);
     assert!(read.as_mut().poll(&mut cx).is_pending());
     assert_eq!(drops.load(Ordering::SeqCst), 1);
-    reactor.0.dispatch(token, READ);
+    peer.send_to(b"x", registered.get_ref().local_addr().unwrap())
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while wakes.load(Ordering::SeqCst) == 0 {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        assert!(
+            !remaining.is_zero(),
+            "replacement waker did not receive UDP readiness"
+        );
+        reactor.wait(remaining).unwrap();
+    }
     assert_eq!(wakes.load(Ordering::SeqCst), 1);
     assert!(matches!(read.as_mut().poll(&mut cx), Poll::Ready(Ok(()))));
+    let mut data = [0];
+    assert_eq!(registered.get_ref().recv_from(&mut data).unwrap().0, 1);
+    assert_eq!(&data, b"x");
 }
 
 #[test]

@@ -42,7 +42,9 @@ impl Poller {
         installed: &mut u8,
         wanted: u8,
     ) -> io::Result<()> {
-        if *installed == 0 && wanted == 0 {
+        // The socket registration is level-triggered, not one-shot. A new
+        // userspace waker does not need to rearm an unchanged kernel mask.
+        if *installed == wanted {
             return Ok(());
         }
         let mut flags = 0;
@@ -115,5 +117,27 @@ impl Poller {
                 break;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unchanged_interest_does_not_consult_the_descriptor() {
+        let poller = Poller::new().unwrap();
+        // An invalid descriptor makes any accidental epoll_ctl call fail.
+        let unavailable = -1;
+        let mut installed = READ;
+        poller
+            .update(1, &unavailable, &mut installed, READ)
+            .unwrap();
+        assert_eq!(installed, READ);
+        let error = poller
+            .update(1, &unavailable, &mut installed, 0)
+            .unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(libc::EBADF));
+        assert_eq!(installed, READ);
     }
 }
