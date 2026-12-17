@@ -138,5 +138,5 @@ impl Tasks {
 }
 
 #[cfg(test)]
-#[path = "slots/tests.rs"]
+#[path = "tests.rs"]
 mod tests;

@@ -253,5 +253,5 @@ pub async fn timeout_with_deadline<T>(
 }
 
 #[cfg(all(test, feature = "test-support"))]
-#[path = "timer/tests.rs"]
+#[path = "tests.rs"]
 mod tests;

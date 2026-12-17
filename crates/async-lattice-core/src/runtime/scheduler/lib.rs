@@ -18,7 +18,7 @@ use crate::executor::{BackgroundTask, BoxTask, TaskSpawner};
 
 use super::waker::{drop_panic_payload_guarded, isolate, wake_ref_guarded};
 
-#[path = "scheduler/slots.rs"]
+#[path = "slots/lib.rs"]
 mod slots;
 use slots::{TaskId, Tasks};
 
@@ -253,5 +253,5 @@ impl Drop for Scheduler {
 }
 
 #[cfg(all(test, feature = "test-support"))]
-#[path = "scheduler/tests.rs"]
+#[path = "tests.rs"]
 mod tests;

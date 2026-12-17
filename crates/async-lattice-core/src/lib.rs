@@ -77,6 +77,7 @@ pub mod prelude {
     pub use crate::{join, pin, ready, select, try_join};
 }
 
+#[path = "executor/lib.rs"]
 pub mod executor;
 pub mod io;
 

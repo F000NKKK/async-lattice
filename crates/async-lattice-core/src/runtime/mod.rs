@@ -24,10 +24,12 @@ pub mod oneshot;
 /// Allocation-free composition of competing futures.
 pub mod race;
 /// Explicitly driven, portable background task scheduler.
+#[path = "scheduler/lib.rs"]
 pub mod scheduler;
 pub mod semaphore;
 /// Repeatable predicate-based change notifications.
 pub mod signal;
+#[path = "timer/lib.rs"]
 pub mod timer;
 /// Caller-locked allocation-recycling waiter registry.
 pub mod waiters;

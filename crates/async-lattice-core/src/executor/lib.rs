@@ -92,5 +92,5 @@ pub use task_guard::TaskGuard;
 pub use task_set::TaskSet;
 
 #[cfg(all(test, feature = "test-support"))]
-#[path = "executor/tests.rs"]
+#[path = "tests.rs"]
 mod tests;
