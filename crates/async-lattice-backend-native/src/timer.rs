@@ -101,9 +101,15 @@ impl<R: Borrow<Reactor> + Unpin> Future for SleepUntil<R> {
         let waker = cx.waker().clone();
         let mut state = reactor.lock();
         if Instant::now() >= deadline {
+            let old = this
+                .token
+                .take()
+                .and_then(|token| state.timers.remove(&(deadline, token)));
             drop(state);
             drop_guarded(waker);
-            this.remove();
+            if let Some(old) = old {
+                drop_guarded(old);
+            }
             return Poll::Ready(());
         }
         let token = match this.token {
