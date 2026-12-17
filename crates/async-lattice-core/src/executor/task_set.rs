@@ -38,7 +38,8 @@ impl<T: BackgroundTask> TaskSet<T> {
         executor: &(impl TaskSpawner<Handle = T> + ?Sized),
         task: impl Future<Output = ()> + Send + 'static,
     ) {
-        self.insert(executor.spawn_task(task));
+        self.0.reserve(1);
+        self.0.push(executor.spawn_task(task));
     }
 }
 
