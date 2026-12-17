@@ -195,6 +195,40 @@ fn closing_releases_remaining_tasks_and_returns_cancelled_on_rejection() {
 }
 
 #[test]
+fn close_publishes_all_cancellations_before_any_destructor_runs() {
+    struct InspectOnDrop {
+        peers: Arc<Mutex<Vec<TaskHandle>>>,
+        observed: Arc<Mutex<Vec<TaskStatus>>>,
+    }
+
+    impl Drop for InspectOnDrop {
+        fn drop(&mut self) {
+            let peers = self.peers.lock().unwrap();
+            *self.observed.lock().unwrap() = peers.iter().map(TaskHandle::status).collect();
+        }
+    }
+
+    let mut scheduler = Scheduler::new(Waker::noop().clone());
+    let spawner = scheduler.spawner();
+    let peers = Arc::new(Mutex::new(Vec::new()));
+    let observed = Arc::new(Mutex::new(Vec::new()));
+    let inspect = InspectOnDrop {
+        peers: Arc::clone(&peers),
+        observed: Arc::clone(&observed),
+    };
+    let first = spawner.spawn_task(async move { drop(inspect) });
+    let second = spawner.spawn_task(std::future::pending());
+    let third = spawner.spawn_task(std::future::pending());
+    peers.lock().unwrap().extend([first, second, third]);
+
+    scheduler.close();
+
+    assert_eq!(*observed.lock().unwrap(), [TaskStatus::Cancelled; 3]);
+    assert_eq!(scheduler.task_count(), 0);
+    assert!(!scheduler.has_ready());
+}
+
+#[test]
 fn panicking_payload_destructor_does_not_leave_an_owned_task_behind() {
     struct PanickingPayload(Arc<AtomicUsize>);
 

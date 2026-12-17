@@ -236,8 +236,9 @@ impl Scheduler {
     }
 
     /// Closes admission and releases all owned futures. No user future is
-    /// dropped while the queue mutex is held. A destructor panic does not
-    /// interrupt cleanup of any other task.
+    /// dropped while the queue mutex is held. All pending tasks are marked
+    /// cancelled before any of their futures are dropped. A destructor panic
+    /// does not interrupt cleanup of any other task.
     pub fn close(&mut self) {
         let tasks = {
             let mut state = self.0.lock();
