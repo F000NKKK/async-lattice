@@ -287,3 +287,20 @@ fn repeated_timer_poll_keeps_one_registration_and_token() {
     drop(timer);
     assert!(reactor.0.lock().timers.is_empty());
 }
+
+#[test]
+fn expired_timer_is_ready_without_registration() {
+    let reactor = Reactor::new().unwrap();
+    let mut timer = reactor.sleep_until(Instant::now());
+    let mut cx = Context::from_waker(Waker::noop());
+    let next_token = reactor.0.lock().next_timer;
+
+    assert!(Pin::new(&mut timer).poll(&mut cx).is_ready());
+    {
+        let state = reactor.0.lock();
+        assert!(state.timers.is_empty());
+        assert_eq!(state.next_timer, next_token);
+    }
+    drop(timer);
+    assert!(reactor.0.lock().timers.is_empty());
+}
