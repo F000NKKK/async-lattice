@@ -1,6 +1,6 @@
 //! Executor-independent scheduling interfaces for background work.
 //!
-//! The crate never starts a runtime or a thread of its own. Scheduling contracts separate the native runtime from portable task ownership.
+//! Scheduling contracts separate the native runtime from portable task ownership.
 //! [`TaskSpawner`] accepts concrete futures and returns concrete handles;
 //! [`BackgroundExecutor`] provides explicit dynamic dispatch when needed.
 //!
@@ -40,10 +40,9 @@ impl<T: BackgroundTask + ?Sized> BackgroundTask for Box<T> {
 
 /// Application-provided task scheduling and timer operations.
 ///
-/// `spawn` must schedule work independently, without synchronously polling it
-/// or invoking callbacks before returning. The returned handle must remain
-/// valid until completion or cancellation. `sleep` must complete no earlier
-/// than its requested duration. The application owns the executor.
+/// Dynamic scheduling follows the contract of [`TaskSpawner::spawn_task`].
+/// `sleep` must complete no earlier than its requested duration. The
+/// application owns the executor.
 ///
 /// The trait deliberately exposes no runtime-specific types: an adapter for a
 /// particular scheduler implements it in the application, keeping this crate
@@ -59,8 +58,9 @@ pub trait BackgroundExecutor: Send + Sync {
 ///
 /// Unlike the object-safe executor contract, this interface accepts an owned
 /// future directly. A concrete adapter can hand it to its scheduler without
-/// first boxing it or erasing its task handle. The same nonblocking and
-/// independent scheduling contract as [`BackgroundExecutor::spawn`] applies.
+/// first boxing it or erasing its task handle. Scheduling must not poll the
+/// task synchronously or invoke callbacks before returning. The handle must
+/// remain valid until completion or cancellation.
 pub trait TaskSpawner: Send + Sync {
     /// Concrete cancellation handle returned by this scheduler.
     type Handle: BackgroundTask;
