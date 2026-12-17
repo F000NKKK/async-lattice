@@ -84,6 +84,12 @@ impl<R: Borrow<Reactor> + Unpin> Future for SleepUntil<R> {
                 .get(&(deadline, token))
                 .is_some_and(|old| old.will_wake(cx.waker()))
             {
+                // The deadline can elapse while acquiring the queue lock.
+                if Instant::now() >= deadline {
+                    drop(state);
+                    this.remove();
+                    return Poll::Ready(());
+                }
                 return Poll::Pending;
             }
         }
