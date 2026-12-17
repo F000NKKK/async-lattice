@@ -78,18 +78,22 @@ impl<R: Borrow<Reactor> + Unpin> Future for SleepUntil<R> {
         let reactor = &owner.0;
         let deadline = this.deadline;
         if let Some(token) = this.token {
-            let state = reactor.lock();
+            let mut state = reactor.lock();
+            // The deadline can elapse while acquiring the queue lock.
+            if Instant::now() >= deadline {
+                let old = state.timers.remove(&(deadline, token));
+                drop(state);
+                this.token = None;
+                if let Some(old) = old {
+                    drop_guarded(old);
+                }
+                return Poll::Ready(());
+            }
             if state
                 .timers
                 .get(&(deadline, token))
                 .is_some_and(|old| old.will_wake(cx.waker()))
             {
-                // The deadline can elapse while acquiring the queue lock.
-                if Instant::now() >= deadline {
-                    drop(state);
-                    this.remove();
-                    return Poll::Ready(());
-                }
                 return Poll::Pending;
             }
         }
