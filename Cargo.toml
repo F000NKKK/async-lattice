@@ -9,8 +9,8 @@ license = "MPL-2.0"
 repository = "https://github.com/F000NKKK/async-lattice"
 
 [workspace.dependencies]
-mem-materia-core = { git = "https://github.com/F000NKKK/mem-materia", rev = "25c91ff1b7e7843b7670d72c43590a0e9af6529d", version = "0.2.0", default-features = false }
-mem-materia-backend-native = { git = "https://github.com/F000NKKK/mem-materia", rev = "25c91ff1b7e7843b7670d72c43590a0e9af6529d", version = "0.2.0", default-features = false, features = ["runtime-dispatch"] }
+mem-materia-core = { version = "0.3.0", default-features = false }
+mem-materia-backend-native = { version = "0.3.0", default-features = false, features = ["runtime-dispatch"] }
 async-lattice-core = { path = "crates/async-lattice-core", version = "0.2.0" }
 async-lattice-platform = { path = "crates/async-lattice-platform", version = "0.2.0" }
 async-lattice-backend-linux = { path = "crates/async-lattice-backend-linux", version = "0.2.0" }

@@ -14,14 +14,7 @@ PLATFORM = FACADE + "-platform"
 MATERIA = "mem-materia-core"
 MATERIA_NATIVE = "mem-materia-backend-native"
 MATERIA_SOURCE = "registry+https://github.com/rust-lang/crates.io-index"
-# Development only, while the portable error contract awaits a published
-# Materia release. The package check still requires the registry source.
-MATERIA_STAGED_SOURCE = (
-    "git+https://github.com/F000NKKK/mem-materia"
-    "?rev=25c91ff1b7e7843b7670d72c43590a0e9af6529d"
-)
-MATERIA_SOURCES = {MATERIA_SOURCE, MATERIA_STAGED_SOURCE}
-MATERIA_REQUIREMENT = "^0.2.0"
+MATERIA_REQUIREMENT = "^0.3.0"
 NATIVE = FACADE + "-backend-native"
 BACKENDS = {
     "linux": FACADE + "-backend-linux",
@@ -109,8 +102,8 @@ def violations(metadata):
             if other in (MATERIA, MATERIA_NATIVE):
                 if dep.get("uses_default_features") or dep.get("path") is not None:
                     errors.append(f"{name}: Materia must use its canonical dependency without defaults")
-                if dep.get("source") not in MATERIA_SOURCES or dep.get("registry") is not None:
-                    errors.append(f"{name}: Materia must use the canonical crates.io source or approved exact development revision")
+                if dep.get("source") != MATERIA_SOURCE or dep.get("registry") is not None:
+                    errors.append(f"{name}: Materia must use the canonical crates.io source")
                 if dep.get("req") != MATERIA_REQUIREMENT:
                     errors.append(f"{name}: Materia must use {MATERIA_REQUIREMENT}")
             expected_features = required_features(other, dep.get("kind"))
@@ -130,7 +123,7 @@ def violations(metadata):
         for dep in package.get("dependencies", [])
         if dep["name"] in (MATERIA, MATERIA_NATIVE)
     }
-    if len(materia_sources) != 1 or not materia_sources <= MATERIA_SOURCES:
+    if materia_sources != {MATERIA_SOURCE}:
         errors.append("all Materia declarations must share one canonical source")
     return errors
 
@@ -208,15 +201,18 @@ class BoundaryTests(unittest.TestCase):
             "git+https://github.com/F000NKKK/mem-materia?rev=wrong")
         self.assertTrue(any("canonical crates.io source" in e for e in violations(self.data)))
 
-    def test_materia_exact_pin_allowed_for_whole_workspace(self):
+    def test_materia_former_exact_pin_rejected_even_for_whole_workspace(self):
         for package in self.data["packages"]:
             for dep in package["dependencies"]:
                 if dep["name"] in (MATERIA, MATERIA_NATIVE):
-                    dep["source"] = MATERIA_STAGED_SOURCE
-        self.assertEqual(violations(self.data), [])
+                    dep["source"] = (
+                        "git+https://github.com/F000NKKK/mem-materia"
+                        "?rev=25c91ff1b7e7843b7670d72c43590a0e9af6529d"
+                    )
+        self.assertTrue(any("canonical crates.io source" in e for e in violations(self.data)))
 
     def test_materia_mixed_registry_and_git_sources_rejected(self):
-        self.dependency(CORE, MATERIA)["source"] = MATERIA_STAGED_SOURCE
+        self.dependency(CORE, MATERIA)["source"] = "git+https://github.com/F000NKKK/mem-materia"
         self.assertTrue(any("share one canonical source" in e for e in violations(self.data)))
 
     def test_materia_version_mismatch(self):

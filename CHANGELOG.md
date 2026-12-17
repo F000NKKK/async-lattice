@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Migrate to the published Mem Materia 0.3.0 registry packages and their
+  canonical typed error contracts. Remove the development Git exception and
+  verify the locked registry checksums and package manifests.
+
 - Isolate panicking readiness callbacks during failed native registration
   updates and cancellation; release both detached wakers independently
   during deregistration and guard redundant waker destruction.

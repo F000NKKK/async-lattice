@@ -86,7 +86,7 @@ jobs:
             count=$(printf '%s\n' "$deps" | wc -l)
             if [ "$count" -ne 2 ] ||
                ! printf '%s\n' "$deps" | grep -Eq '^async-lattice-core v[0-9]+\.[0-9]+\.[0-9]+([[:space:]]|$)' ||
-               ! printf '%s\n' "$deps" | grep -Eq '^mem-materia-core v0\.2\.0([[:space:]]|$)'; then
+               ! printf '%s\n' "$deps" | grep -Eq '^mem-materia-core v0\.3\.0([[:space:]]|$)'; then
               printf 'Unexpected core dependency graph:\n%s\n' "$deps"
               exit 1
             fi

@@ -134,7 +134,7 @@ and lease-release tests guard the unchanged-byte handoff.
 
 ## Canonical memory types
 
-Async Core uses the published `mem-materia-core` 0.2.0 dependency with defaults disabled.
+Async Core uses the published `mem-materia-core` 0.3.0 dependency with defaults disabled.
 The six former Async definitions are removed; existing I/O names are direct
 re-exports, not wrappers. Core has no executor dependency. Platform remains
 independent. Verify the ordinary CI matrix and package availability before
@@ -168,7 +168,7 @@ The native backend inherits BMI1, BMI2 and POPCNT by named mapping from
 Materia's cached CPU snapshot. An initialized reactor reports its actual
 OS readiness capability; RuntimeHandle delegates to the reactor. No AVX
 or unrelated memory flags are imported. Availability does not imply a
-specialized Async kernel. Core and native Materia use the same published 0.2.0 registry release;
+specialized Async kernel. Core and native Materia use the same published 0.3.0 registry release;
 Core still depends only on Materia Core. SDK alone composes all domains.
 The runtime integration test retains owned Slab leases across Pending,
 then verifies completion and shutdown reclaim the same bounded capacity.
@@ -190,10 +190,9 @@ consume this common policy rather than implementing a second async pool.
 The published dependency remains canonical until downstream migration can
 be coordinated; no new release is implied.
 
-### Materia development pin
+### Published Materia dependency
 
-The portable pool-error migration uses one exact Materia revision across
-core and native packages. Architecture checks reject mixed registry and Git
-sources, floating refs and noncanonical sources. Registry package checks
-still fail until the needed Materia API has been published and used by the
-workspace lock. A development pin is not a publishable dependency.
+Core and native packages use Mem Materia 0.3.0 from crates.io. The lockfile
+records the published registry checksums. Architecture checks reject all Git
+sources, including the former development revision; the package gate verifies
+the resolved versions and normalized registry manifests.
