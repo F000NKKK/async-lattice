@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "async-lattice"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-lattice-backend-darwin",
  "async-lattice-backend-linux",
@@ -16,7 +16,7 @@ dependencies = [
 
 [[package]]
 name = "async-lattice-backend-darwin"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-lattice-backend-native",
  "async-lattice-core",
@@ -25,7 +25,7 @@ dependencies = [
 
 [[package]]
 name = "async-lattice-backend-linux"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-lattice-backend-native",
  "async-lattice-core",
@@ -34,7 +34,7 @@ dependencies = [
 
 [[package]]
 name = "async-lattice-backend-native"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-lattice-core",
  "async-lattice-platform",
@@ -44,7 +44,7 @@ dependencies = [
 
 [[package]]
 name = "async-lattice-backend-windows"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-lattice-backend-native",
  "async-lattice-core",
@@ -53,14 +53,14 @@ dependencies = [
 
 [[package]]
 name = "async-lattice-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "mem-materia-core",
 ]
 
 [[package]]
 name = "async-lattice-platform"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "libc"

@@ -85,7 +85,7 @@ pool is provided. A Windows IOCP completion backend remains a future extension.
   stable re-exports, so the whole ecosystem shares one reviewed contract
   instead of duplicating subtle async plumbing.
 
-> **Release 0.2.0:** Rust 1.100+, edition 2024, and canonical Mem Materia 0.3.0.
+> **Release 0.3.0:** Rust 1.100+, edition 2024, and canonical Mem Materia 0.3.0.
 > See [CHANGELOG.md](CHANGELOG.md) for the release history.
 
 To verify the core and platform archives, run
@@ -133,13 +133,13 @@ runs the full test matrix on Linux, Windows, and macOS.
 
 ```toml
 [dependencies]
-async-lattice = "0.2.0"
+async-lattice = "0.3.0"
 # Optional native runtime and readiness providers:
-# async-lattice = { version = "0.2.0", features = ["native"] }
+# async-lattice = { version = "0.3.0", features = ["native"] }
 ```
 
 The default facade starts no runtime and selects no native backend.
-All seven crates share version 0.2.0.
+All seven crates share version 0.3.0.
 
 | Crate | Registry | API reference |
 | --- | --- | --- |

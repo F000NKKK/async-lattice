@@ -1,6 +1,6 @@
 # Async Lattice architecture
 
-Async Lattice 0.2.0 uses Rust 1.100+, edition 2024, and Cargo resolver 3.
+Async Lattice 0.3.0 uses Rust 1.100+, edition 2024, and Cargo resolver 3.
 
 [Русский](ARCHITECTURE.ru.md) · [Overview](README.md) · [Shared rules](RULES.md)
 
@@ -187,8 +187,8 @@ across suspension. The borrowed lease increments neither owner count;
 independent leases retain both metadata owners. Field drop order returns
 the slot before the permit wakes a waiter. Protocol and tunnel crates
 consume this common policy rather than implementing a second async pool.
-The published dependency remains canonical until downstream migration can
-be coordinated; no new release is implied.
+Downstream consumers must coordinate the canonical Materia version when
+migrating to Async Lattice 0.3.0.
 
 ### Published Materia dependency
 

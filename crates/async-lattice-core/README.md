@@ -13,16 +13,16 @@ Executor-neutral futures, owned-buffer I/O, fair semaphores, timers, event chann
 
 ## Installation
 
-Version 0.2.0 requires Rust 1.100.0 or newer (edition 2024).
+Version 0.3.0 requires Rust 1.100.0 or newer (edition 2024).
 
 ```toml
 [dependencies]
-async-lattice-core = "0.2.0"
+async-lattice-core = "0.3.0"
 ```
 
 ## Documentation
 
-- [API reference](https://docs.rs/async-lattice-core/0.2.0)
+- [API reference](https://docs.rs/async-lattice-core/0.3.0)
 - [Workspace overview](https://github.com/F000NKKK/async-lattice)
 - [Architecture](https://github.com/F000NKKK/async-lattice/blob/main/ARCHITECTURE.md)
 - [Changelog](https://github.com/F000NKKK/async-lattice/blob/main/CHANGELOG.md)

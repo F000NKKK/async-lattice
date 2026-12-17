@@ -6,6 +6,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-17
+
 - Migrate to the published Mem Materia 0.3.0 registry packages and their
   canonical typed error contracts. Remove the development Git exception and
   verify the locked registry checksums and package manifests.
