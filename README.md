@@ -82,9 +82,9 @@ pool is provided. A Windows IOCP completion backend remains a future extension.
   canonical re-exports, so the whole ecosystem shares one reviewed contract
   instead of duplicating subtle async plumbing.
 
-The workspace uses published Mem Materia 0.4.0 and Cap Potentia 0.1.0.
+The workspace uses published Mem Materia 0.5.0 and Cap Potentia 0.1.0. The scheduler reuses Materia Core's generation-checked task slots; public spawning and cancellation APIs stay the same.
 
-> **Release 0.4.0:** Rust 1.100+, edition 2024.
+> **Release 0.5.0:** Rust 1.100+, edition 2024.
 > See [CHANGELOG.md](CHANGELOG.md) for the release history.
 
 To verify the core and platform archives, run
@@ -128,19 +128,19 @@ crates.io source, without a local patch.
 Core uses `std` and Mem Materia Core. Native I/O lives in separate backends.
 For 0.4.0, native CI passed on Linux and Windows; macOS was cross-checked,
 but its native runner was unavailable during release preparation. Cross-checking
-is not a native runtime test.
+is not a native runtime test. See the [changelog](CHANGELOG.md) for release-specific verification.
 
 ## 📦 Installation
 
 ```toml
 [dependencies]
-async-lattice = "0.4.0"
+async-lattice = "0.5.0"
 # Optional native runtime and readiness providers:
-# async-lattice = { version = "0.4.0", features = ["native"] }
+# async-lattice = { version = "0.5.0", features = ["native"] }
 ```
 
 The default facade starts no runtime and selects no native backend.
-All seven crates share version 0.4.0.
+All seven crates share version 0.5.0.
 
 | Crate | Registry | API reference |
 | --- | --- | --- |
@@ -160,7 +160,7 @@ Create a binary crate, enable the native backend, and put the example in
 ```sh
 cargo new async-demo
 cd async-demo
-cargo add async-lattice@0.4.0 --features native
+cargo add async-lattice@0.5.0 --features native
 ```
 
 Run `cargo run`. The example acquires and releases a permit and runs a timer
@@ -276,6 +276,9 @@ fallback allocation or packet copy. Materia initializes slot bytes at
 checkout; results depend on slot size and contention.
 
 ### Workspace releases
+
+Version 0.5.0 is already prepared. After CI passes, publish it with
+`bash scripts/release.sh --publish-all --no-bump`; do not bump again.
 
 Add the release notes under `## [Unreleased]` in `CHANGELOG.md` and commit
 them first. On a clean `main`, use `bash scripts/release.sh --publish-all

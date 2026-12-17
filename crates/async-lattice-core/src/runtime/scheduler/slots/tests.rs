@@ -1,30 +1,27 @@
 use super::*;
 
 #[test]
-fn generation_saturation_retires_slot_instead_of_wrapping() {
+fn reservation_stays_live_before_work_is_installed() {
     let mut tasks = Tasks::default();
-    let initial = tasks.reserve();
-    tasks.release(initial);
-    tasks.slots[0].generation = u32::MAX - 1;
-    let final_id = tasks.reserve();
-    assert_eq!(final_id.generation(), u32::MAX);
-    tasks.release(final_id);
-    let fresh = tasks.reserve();
-    assert!(!initial.same_slot(fresh));
-    assert!(!tasks.contains(initial));
-    assert!(!tasks.contains(final_id));
-    assert!(tasks.contains(fresh));
-    tasks.release(fresh);
+    let (id, slot) = tasks.reserve().unwrap();
+    assert!(slot.is_none());
+    assert_eq!(tasks.len(), 1);
+    assert!(tasks.contains(id));
+    // A generation is owned even with no Work in the slot; do not reassign it.
+    let (another, _) = tasks.reserve().unwrap();
+    assert_ne!(id.index(), another.index());
+    tasks.release(id);
+    tasks.release(another);
     assert_eq!(tasks.len(), 0);
 }
 
 #[test]
 fn stale_id_cannot_access_reused_slot() {
     let mut tasks = Tasks::default();
-    let old = tasks.reserve();
+    let (old, _) = tasks.reserve().unwrap();
     tasks.release(old);
-    let current = tasks.reserve();
-    assert!(old.same_slot(current));
+    let (current, _) = tasks.reserve().unwrap();
+    assert_eq!(old.index(), current.index());
     assert_ne!(old, current);
     assert!(!tasks.contains(old));
     assert!(tasks.take(old).is_none());

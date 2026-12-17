@@ -6,11 +6,29 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-17
+
 ### Runtime
 
 - Restore a pending task and select the next ready entry under one queue
   lock. Keep polling and task destruction outside that lock, preserving
   the FIFO order and the poll budget.
+- Replace the scheduler's private task slots with Materia Core's
+  `GenerationalSlab` and `GenerationKey`. A stale ready entry or retained waker
+  cannot reach a replacement task. Public spawning and cancellation
+  contracts are unchanged.
+
+### Dependencies
+
+- Use Mem Materia 0.5.0 for canonical buffer types, scheduler storage and the
+  optional aligned slab. Keep Cap Potentia 0.1.0; no Tokio or async-io dependency.
+
+### Documentation and verification
+
+- Update repository and crate installation instructions, quick starts and
+  architecture references for 0.5.0.
+- Exercise cancelled owned UDP reads and empty datagrams with a reusable
+  Materia lease; the next read can reuse the same storage.
 
 ## [0.4.0] - 2026-12-17
 

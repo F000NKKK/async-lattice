@@ -123,20 +123,20 @@ impl Spawner {
         if let Some(queue) = self.0.upgrade() {
             let mut state = queue.lock();
             if !state.closed {
-                let id = state.tasks.reserve();
+                let Some((id, slot)) = state.tasks.reserve() else {
+                    drop(state);
+                    return TaskHandle::cancel_unsubmitted(future);
+                };
                 let signal = Arc::new(Signal {
                     id,
                     queue: Arc::downgrade(&queue),
                     status: AtomicU8::new(ACTIVE),
                     queued: AtomicBool::new(true),
                 });
-                state.tasks.restore(
-                    id,
-                    Work {
-                        signal: Arc::clone(&signal),
-                        future,
-                    },
-                );
+                *slot = Some(Work {
+                    signal: Arc::clone(&signal),
+                    future,
+                });
                 let wake = state.ready.is_empty();
                 state.ready.push_back(id);
                 drop(state);

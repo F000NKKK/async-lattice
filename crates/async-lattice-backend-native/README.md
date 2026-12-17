@@ -9,15 +9,15 @@
 
 ## Overview
 
-Shared reactor, registered I/O, monotonic timers, explicit `Runtime` and `ThreadPool` for Linux, macOS and Windows. Reports portable I/O readiness through Async Lattice Platform. Integration tests verify canonical Mem Materia 0.4.0 ownership. Reactor construction does not start a worker; applications explicitly drive the runtime or construct a worker pool. Windows event waits use the OS thread pool solely to notify the driver.
+Shared reactor, registered I/O, monotonic timers, explicit `Runtime` and `ThreadPool` for Linux, macOS and Windows. Reports portable I/O readiness through Async Lattice Platform. Integration tests verify canonical Mem Materia 0.5.0 ownership. Reactor construction does not start a worker; applications explicitly drive the runtime or construct a worker pool. Windows event waits use the OS thread pool solely to notify the driver.
 
 ## Installation
 
-Version 0.4.0 requires Rust 1.100.0 or newer (edition 2024).
+Version 0.5.0 requires Rust 1.100.0 or newer (edition 2024).
 
 ```toml
 [dependencies]
-async-lattice-backend-native = "0.4.0"
+async-lattice-backend-native = "0.5.0"
 ```
 
 ## Quick start
@@ -45,7 +45,7 @@ fn main() -> io::Result<()> {
 
 ## Documentation
 
-- [API reference](https://docs.rs/async-lattice-backend-native/0.4.0)
+- [API reference](https://docs.rs/async-lattice-backend-native/0.5.0)
 - [Workspace overview](https://github.com/F000NKKK/async-lattice)
 - [Architecture](https://github.com/F000NKKK/async-lattice/blob/main/ARCHITECTURE.md)
 - [Changelog](https://github.com/F000NKKK/async-lattice/blob/main/CHANGELOG.md)

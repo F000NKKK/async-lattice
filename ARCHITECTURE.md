@@ -135,7 +135,7 @@ and lease-release tests guard the unchanged-byte handoff.
 
 ## Canonical memory types
 
-Async Core uses the published `mem-materia-core` 0.4.0 dependency with defaults disabled.
+Async Core uses the published `mem-materia-core` 0.5.0 dependency with defaults disabled.
 The I/O boundary re-exports the six types under their canonical Materia names,
 without compatibility aliases. Async slab admission and its combined error
 belong to the optional facade module. Core has no executor dependency. Platform remains
@@ -155,7 +155,7 @@ single-entry driver path and remeasure the integrated candidate.
 The waiter registry stores the first free word and one arbitrary isolated
 spill word inline. A second nonempty spill word materializes the hierarchy,
 with summary and data words in one reusable vector. Its generation, caller
-lock and notification ownership remain unchanged. The scheduler uses reusable task slots with generation-checked IDs. Stale
+lock and notification ownership remain unchanged. The scheduler uses Materia Core's `GenerationalSlab` and `GenerationKey` for reusable task slots. Stale
 ready entries and retained wakers cannot address a new occupant; exhausted
 generations retire their slots. The single-entry driver path remains intact.
 Performance comparisons use pinned baseline commits and a single CPU.
@@ -195,8 +195,8 @@ migrating to the new Async Lattice workspace.
 
 ### Published Materia dependency
 
-Core uses Mem Materia Core 0.4.0 from crates.io; the optional facade pool uses
-Mem Materia Native 0.4.0. The native Async backend uses Materia only in tests.
+Core uses Mem Materia Core 0.5.0 from crates.io; the optional facade pool uses
+Mem Materia Native 0.5.0. The native Async backend uses Materia only in tests.
 The lockfile
 records the published registry checksums. Architecture checks reject all Git
 sources, including the former development revision; the package gate verifies

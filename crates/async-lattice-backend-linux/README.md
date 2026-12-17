@@ -13,11 +13,11 @@ Linux-specific provider exposing `Reactor`, `Registered`, `Runtime`, `RuntimeHan
 
 ## Installation
 
-Version 0.4.0 requires Rust 1.100.0 or newer (edition 2024).
+Version 0.5.0 requires Rust 1.100.0 or newer (edition 2024).
 
 ```toml
 [dependencies]
-async-lattice-backend-linux = "0.4.0"
+async-lattice-backend-linux = "0.5.0"
 ```
 
 ## Quick start
@@ -46,7 +46,7 @@ fn main() -> io::Result<()> {
 
 ## Documentation
 
-- [API reference](https://docs.rs/async-lattice-backend-linux/0.4.0)
+- [API reference](https://docs.rs/async-lattice-backend-linux/0.5.0)
 - [Workspace overview](https://github.com/F000NKKK/async-lattice)
 - [Architecture](https://github.com/F000NKKK/async-lattice/blob/main/ARCHITECTURE.md)
 - [Changelog](https://github.com/F000NKKK/async-lattice/blob/main/CHANGELOG.md)

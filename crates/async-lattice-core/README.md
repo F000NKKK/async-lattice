@@ -9,15 +9,17 @@
 
 ## Overview
 
-Executor-neutral futures, owned-buffer I/O, fair semaphores, timers, event channels, reusable waiter registration and explicit scheduling primitives. Its sole normal dependency is `mem-materia-core` 0.4.0; memory ownership types are re-exported rather than duplicated. No runtime is started implicitly. The `test-support` feature is for deterministic tests.
+Executor-neutral futures, owned-buffer I/O, fair semaphores, timers, event channels, reusable waiter registration and explicit scheduling primitives. Its sole normal dependency is `mem-materia-core` 0.5.0; memory ownership types are re-exported rather than duplicated. No runtime is started implicitly. The `test-support` feature is for deterministic tests.
+
+Scheduler task slots use the generation-checked slab from Mem Materia Core 0.5.0.
 
 ## Installation
 
-Version 0.4.0 requires Rust 1.100.0 or newer (edition 2024).
+Version 0.5.0 requires Rust 1.100.0 or newer (edition 2024).
 
 ```toml
 [dependencies]
-async-lattice-core = "0.4.0"
+async-lattice-core = "0.5.0"
 ```
 
 ## Quick start
@@ -40,7 +42,7 @@ fn main() {
 
 ## Documentation
 
-- [API reference](https://docs.rs/async-lattice-core/0.4.0)
+- [API reference](https://docs.rs/async-lattice-core/0.5.0)
 - [Workspace overview](https://github.com/F000NKKK/async-lattice)
 - [Architecture](https://github.com/F000NKKK/async-lattice/blob/main/ARCHITECTURE.md)
 - [Changelog](https://github.com/F000NKKK/async-lattice/blob/main/CHANGELOG.md)

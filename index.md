@@ -1,7 +1,7 @@
 # Async Lattice project index
 
 Portable async primitives and explicitly driven native readiness for Lattice.
-Core depends only on Materia Core; Platform uses portable Cap Potentia. Native backends are opt-in
+Core depends only on Materia Core 0.5.0; Platform uses portable Cap Potentia 0.1.0. Native backends are opt-in
 at the facade; no runtime is started implicitly. Edition 2024, MSRV 1.100.
 See [CHANGELOG.md](CHANGELOG.md) for the current release and its verification notes.
 
@@ -38,7 +38,8 @@ selectors, `materia-pool` enables shared async slab admission, and
 
 Async owns scheduling, readiness, cancellation and I/O contracts. Materia
 owns generic memory ownership and allocation primitives; Async buffer names
-are direct re-exports of Materia types.
+are direct re-exports of Materia types. The scheduler uses Materia Core’s
+`GenerationalSlab` and `GenerationKey` internally, not the native atomic pool.
 Protocol codecs, OS network configuration and SDK composition live in their
 respective Lattice repositories. They may consume Async; Async must not
 depend on them.

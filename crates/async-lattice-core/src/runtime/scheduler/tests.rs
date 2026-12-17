@@ -660,7 +660,7 @@ fn reused_slot_rejects_delayed_publication_and_stale_fifo_entry() {
 
     let second = scheduler.spawner().spawn_task(std::future::pending());
     assert_ne!(old, second.0.id);
-    assert!(old.same_slot(second.0.id));
+    assert_eq!(old.index(), second.0.id.index());
     // A previous generation's queued entry consumes budget, but cannot poll
     // the new task. A delayed producer also cannot enqueue the old ID.
     scheduler.0.enqueue(old);
@@ -679,11 +679,17 @@ fn reused_slot_rejects_delayed_publication_and_stale_fifo_entry() {
 #[test]
 fn task_slots_reuse_storage_under_churn() {
     let mut scheduler = Scheduler::new(Waker::noop().clone());
+    let first = scheduler.spawner().spawn_task(async {});
+    let index = first.0.id.index();
+    let capacity = scheduler.0.lock().tasks.slot_count();
+    assert_eq!(scheduler.run_ready(1), 1);
+
     for _ in 0..256 {
         let handle = scheduler.spawner().spawn_task(async {});
+        assert_eq!(handle.0.id.index(), index);
         assert_eq!(scheduler.run_ready(1), 1);
         assert_eq!(handle.status(), TaskStatus::Completed);
         assert_eq!(scheduler.task_count(), 0);
     }
-    assert_eq!(scheduler.0.lock().tasks.slot_count(), 1);
+    assert_eq!(scheduler.0.lock().tasks.slot_count(), capacity);
 }
