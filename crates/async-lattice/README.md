@@ -13,18 +13,18 @@ The facade re-exports executor, I/O, synchronization and scheduling primitives f
 
 ## Installation
 
-Version 0.3.0 requires Rust 1.100.0 or newer (edition 2024).
+Version 0.4.0 requires Rust 1.100.0 or newer (edition 2024).
 
 ```toml
 [dependencies]
-async-lattice = "0.3.0"
+async-lattice = "0.4.0"
 # To enable the native backend instead:
-# async-lattice = { version = "0.3.0", features = ["native"] }
+# async-lattice = { version = "0.4.0", features = ["native"] }
 ```
 
 ## Documentation
 
-- [API reference](https://docs.rs/async-lattice/0.3.0)
+- [API reference](https://docs.rs/async-lattice/0.4.0)
 - [Workspace overview](https://github.com/F000NKKK/async-lattice)
 - [Architecture](https://github.com/F000NKKK/async-lattice/blob/main/ARCHITECTURE.md)
 - [Changelog](https://github.com/F000NKKK/async-lattice/blob/main/CHANGELOG.md)

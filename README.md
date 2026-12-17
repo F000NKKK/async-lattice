@@ -87,7 +87,7 @@ pool is provided. A Windows IOCP completion backend remains a future extension.
 
 The workspace uses published Mem Materia 0.4.0 and Cap Potentia 0.1.0.
 
-> **Release 0.3.0:** Rust 1.100+, edition 2024.
+> **Release 0.4.0:** Rust 1.100+, edition 2024.
 > See [CHANGELOG.md](CHANGELOG.md) for the release history.
 
 To verify the core and platform archives, run
@@ -135,13 +135,13 @@ runs the full test matrix on Linux, Windows, and macOS.
 
 ```toml
 [dependencies]
-async-lattice = "0.3.0"
+async-lattice = "0.4.0"
 # Optional native runtime and readiness providers:
-# async-lattice = { version = "0.3.0", features = ["native"] }
+# async-lattice = { version = "0.4.0", features = ["native"] }
 ```
 
 The default facade starts no runtime and selects no native backend.
-All seven crates share version 0.3.0.
+All seven crates share version 0.4.0.
 
 | Crate | Registry | API reference |
 | --- | --- | --- |

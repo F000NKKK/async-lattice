@@ -13,16 +13,16 @@ Shared reactor, registered I/O, monotonic timers, explicit `Runtime` and `Thread
 
 ## Installation
 
-Version 0.3.0 requires Rust 1.100.0 or newer (edition 2024).
+Version 0.4.0 requires Rust 1.100.0 or newer (edition 2024).
 
 ```toml
 [dependencies]
-async-lattice-backend-native = "0.3.0"
+async-lattice-backend-native = "0.4.0"
 ```
 
 ## Documentation
 
-- [API reference](https://docs.rs/async-lattice-backend-native/0.3.0)
+- [API reference](https://docs.rs/async-lattice-backend-native/0.4.0)
 - [Workspace overview](https://github.com/F000NKKK/async-lattice)
 - [Architecture](https://github.com/F000NKKK/async-lattice/blob/main/ARCHITECTURE.md)
 - [Changelog](https://github.com/F000NKKK/async-lattice/blob/main/CHANGELOG.md)

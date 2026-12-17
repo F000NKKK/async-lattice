@@ -80,7 +80,7 @@ Tokio, `async-io`, `futures::executor` или собственный.
 
 Рабочая область использует опубликованные Mem Materia 0.4.0 и Cap Potentia 0.1.0.
 
-> **Релиз 0.3.0:** Rust 1.100+, редакция 2024.
+> **Релиз 0.4.0:** Rust 1.100+, редакция 2024.
 > История релизов — в [CHANGELOG.md](CHANGELOG.md).
 
 Для проверки архивов core и platform запустите
@@ -128,13 +128,13 @@ Tokio, `async-io`, `futures::executor` или собственный.
 
 ```toml
 [dependencies]
-async-lattice = "0.3.0"
+async-lattice = "0.4.0"
 # Опциональные нативный runtime и провайдеры готовности:
-# async-lattice = { version = "0.3.0", features = ["native"] }
+# async-lattice = { version = "0.4.0", features = ["native"] }
 ```
 
 По умолчанию фасад не запускает runtime и не выбирает нативный backend.
-Все семь крейтов имеют версию 0.3.0.
+Все семь крейтов имеют версию 0.4.0.
 
 | Крейт | Реестр | Документация |
 | --- | --- | --- |

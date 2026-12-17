@@ -6,6 +6,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-17
+
 - Re-export Materia buffer types under their canonical names only.
   The combined slab-admission error lives in the optional facade memory
   module, not in Async Core.
@@ -24,6 +26,16 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   now declare `type Set = Capability`. Initialized drivers report portable
   `IO_READINESS`; the former OS/CPU flags, provider wrapper and selector are
   removed. Discover CPU features directly through Materia.
+
+- Share the native driver loop between the bare reactor, runtime and workers.
+  A root with an expired deadline is not polled; its timer registration is
+  removed without touching other timers.
+- Avoid redundant epoll updates when Linux socket interests do not change.
+  Replacing a waker preserves delivery of the pending readiness signal.
+- Avoid retaining a fallback spawner for a stopped thread pool. Use the same
+  panic-isolated cancellation behavior when task admission is closed.
+- The scheduler keeps its existing internal task-slot storage. No new
+  generational pool or slab dependency is introduced in 0.4.0.
 
 ## [0.3.0] - 2026-12-17
 
