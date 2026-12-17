@@ -20,6 +20,23 @@ Version 0.3.0 requires Rust 1.100.0 or newer (edition 2024).
 async-lattice-platform = "0.3.0"
 ```
 
+## Capability contract
+
+`IO_READINESS` describes an initialized provider's ability to register I/O
+sources and wake waiters on observed readiness. It does not identify an OS
+API or guarantee readiness for every possible source.
+
+```rust
+use async_lattice_platform::{Capability, CapabilityProvider};
+
+fn supports_readiness(provider: &impl CapabilityProvider<Set = Capability>) -> bool {
+    provider.supports(Capability::IO_READINESS)
+}
+```
+
+Use `require` for typed missing-capability diagnostics. CPU capabilities
+belong to Mem Materia, not the Async readiness domain.
+
 ## Documentation
 
 - [API reference](https://docs.rs/async-lattice-platform/0.3.0)
