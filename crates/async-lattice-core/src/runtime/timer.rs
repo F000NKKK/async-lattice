@@ -3,8 +3,8 @@
 //! [`Sleep`] wraps a timer future supplied by the application's
 //! [`BackgroundExecutor`], and [`timeout`] races any future against it. Neither
 //! types nor functions here reference a scheduler crate: the only source of
-//! time is [`BackgroundExecutor::sleep`], so the same code runs under Tokio,
-//! `async-io`, `futures::executor` or a deterministic test clock.
+//! time is [`BackgroundExecutor::sleep`], supplied by the native runtime
+//! or a deterministic test clock.
 //!
 //! # Determinism
 //!
@@ -89,7 +89,7 @@ use crate::executor::{BackgroundExecutor, BoxTask};
 
 /// A single-shot deadline backed by the executor's timer.
 ///
-/// The timer future is created lazily by [`Sleep::new`] and never re-armed;
+/// The timer future is created eagerly by [`Sleep::new`] and never re-armed;
 /// once it has completed, polling it again returns [`Poll::Ready`]
 /// immediately. Dropping the `Sleep` drops the underlying timer, releasing any
 /// timer resource the executor reserved for it.
@@ -105,7 +105,7 @@ impl Sleep {
     /// The timer future is created eagerly by calling
     /// [`BackgroundExecutor::sleep`] at construction, so the deadline is
     /// measured from `Sleep::new` (not from the first poll) for adapters whose
-    /// timer starts when created, such as `async_io::Timer::after`. The
+    /// timer starts when created. The
     /// executor contract only guarantees that the timer resolves no earlier
     /// than the requested duration; it does not require the countdown to begin
     /// at first poll, so callers must treat the deadline as starting here.
@@ -214,7 +214,7 @@ pub async fn timeout<T>(
     duration: Duration,
     future: impl Future<Output = T>,
 ) -> TimeoutResult<T> {
-    timeout_with_timer(executor.sleep(duration), future).await
+    timeout_with_future(executor.sleep(duration), future).await
 }
 
 /// Races an operation against a caller-supplied timer without requiring
