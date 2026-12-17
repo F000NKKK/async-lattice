@@ -1,5 +1,10 @@
 use super::*;
-use std::{cell::Cell, future::poll_fn, sync::Arc};
+use std::{
+    cell::Cell,
+    future::poll_fn,
+    sync::Arc,
+    task::{Context, Poll},
+};
 
 #[test]
 fn unrepresentable_dynamic_timer_does_not_retain_the_reactor() {

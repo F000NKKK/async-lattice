@@ -1,7 +1,6 @@
 use std::{
     future::{Future, pending},
     io,
-    task::{Context, Poll},
     time::{Duration, Instant},
 };
 
@@ -82,34 +81,10 @@ impl Runtime {
         future: impl Future<Output = T>,
         deadline: Option<Instant>,
     ) -> io::Result<T> {
-        // A stop or enqueued task wakes the reactor. The finite idle timeout
-        // is only a fallback and keeps time conversion portable.
-        const IDLE_WAIT: Duration = Duration::from_secs(60);
-        let expired = || deadline.is_some_and(|end| Instant::now() >= end);
-        let waker = self.reactor.driver_waker();
-        let mut cx = Context::from_waker(&waker);
-        let mut future = async_lattice_core::pin!(future);
-        loop {
-            if expired() {
-                return Err(io::ErrorKind::TimedOut.into());
-            }
-            if let Poll::Ready(value) = future.as_mut().poll(&mut cx) {
-                if expired() {
-                    return Err(io::ErrorKind::TimedOut.into());
-                }
-                return Ok(value);
-            }
-
+        self.reactor.drive(future, deadline, || {
             self.scheduler.run_ready(POLL_BUDGET);
-            let timeout = if self.scheduler.has_ready() {
-                Duration::ZERO
-            } else {
-                deadline.map_or(IDLE_WAIT, |end| {
-                    end.saturating_duration_since(Instant::now())
-                })
-            };
-            self.reactor.wait(timeout)?;
-        }
+            self.scheduler.has_ready()
+        })
     }
 
     /// Closes task admission and releases all background futures immediately.

@@ -304,3 +304,32 @@ fn expired_timer_is_ready_without_registration() {
     drop(timer);
     assert!(reactor.0.lock().timers.is_empty());
 }
+
+#[test]
+fn expired_root_releases_only_its_registered_timer_without_polling() {
+    let reactor = Reactor::new().unwrap();
+    let mut cx = Context::from_waker(Waker::noop());
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut root_timer = reactor.sleep_until(deadline);
+    let mut other_timer = reactor.sleep_until(deadline);
+    assert!(Pin::new(&mut root_timer).poll(&mut cx).is_pending());
+    assert!(Pin::new(&mut other_timer).poll(&mut cx).is_pending());
+    assert_eq!(reactor.0.lock().timers.len(), 2);
+
+    let future = std::future::poll_fn(move |_: &mut Context<'_>| -> Poll<()> {
+        let _retain = &root_timer;
+        panic!("expired root must not be polled")
+    });
+    let error = reactor.block_on_until(Instant::now(), future).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    assert_eq!(reactor.0.lock().timers.len(), 1);
+    assert!(Pin::new(&mut other_timer).poll(&mut cx).is_pending());
+    drop(other_timer);
+    assert!(reactor.0.lock().timers.is_empty());
+    assert_eq!(
+        reactor
+            .block_on_until(deadline, std::future::ready(7))
+            .unwrap(),
+        7
+    );
+}

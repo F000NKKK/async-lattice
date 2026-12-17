@@ -258,20 +258,43 @@ impl Reactor {
         deadline: Instant,
         future: impl Future<Output = T>,
     ) -> io::Result<T> {
-        let waker = Waker::from(Arc::clone(&self.0));
-        let mut context = Context::from_waker(&waker);
+        self.drive(future, Some(deadline), || false)
+    }
+
+    /// The callback pumps background work and reports whether it is still
+    /// ready. A bare reactor has no scheduler and supplies a no-op callback.
+    pub(crate) fn drive<T>(
+        &self,
+        future: impl Future<Output = T>,
+        deadline: Option<Instant>,
+        mut pump_ready: impl FnMut() -> bool,
+    ) -> io::Result<T> {
+        // A stop or enqueued task wakes the reactor. The finite idle timeout
+        // is only a fallback and keeps time conversion portable.
+        const IDLE_WAIT: Duration = Duration::from_secs(60);
+        let expired = || deadline.is_some_and(|end| Instant::now() >= end);
+        let waker = self.driver_waker();
+        let mut cx = Context::from_waker(&waker);
         let mut future = async_lattice_core::pin!(future);
         loop {
-            if Instant::now() >= deadline {
+            if expired() {
                 return Err(io::ErrorKind::TimedOut.into());
             }
-            if let Poll::Ready(value) = future.as_mut().poll(&mut context) {
-                if Instant::now() >= deadline {
+            if let Poll::Ready(value) = future.as_mut().poll(&mut cx) {
+                if expired() {
                     return Err(io::ErrorKind::TimedOut.into());
                 }
                 return Ok(value);
             }
-            self.wait(deadline.saturating_duration_since(Instant::now()))?;
+
+            let timeout = if pump_ready() {
+                Duration::ZERO
+            } else {
+                deadline.map_or(IDLE_WAIT, |end| {
+                    end.saturating_duration_since(Instant::now())
+                })
+            };
+            self.wait(timeout)?;
         }
     }
 }
