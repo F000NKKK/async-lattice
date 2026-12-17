@@ -26,6 +26,12 @@ impl std::fmt::Display for InvalidIoCount {
 
 impl std::error::Error for InvalidIoCount {}
 
+impl From<InvalidIoCount> for io::Error {
+    fn from(error: InvalidIoCount) -> Self {
+        Self::new(io::ErrorKind::InvalidData, error)
+    }
+}
+
 /// Validates a byte count against the available buffer capacity.
 pub const fn validate_io_count(limit: usize, actual: usize) -> Result<usize, InvalidIoCount> {
     if actual <= limit {
@@ -104,7 +110,7 @@ pub trait AsyncWrite: Send {
         async move {
             match buffers.iter().find(|buffer| !buffer.is_empty()) {
                 Some(buffer) => validate_io_count(buffer.len(), self.write(buffer).await?)
-                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error)),
+                    .map_err(io::Error::from),
                 None => Ok(0),
             }
         }
@@ -125,15 +131,9 @@ pub async fn write_all<W: AsyncWrite + ?Sized>(
     while !buffer.is_empty() {
         match writer.write(buffer).await {
             Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
-            Ok(n) if n <= buffer.len() => buffer = &buffer[n..],
-            Ok(actual) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    InvalidIoCount {
-                        limit: buffer.len(),
-                        actual,
-                    },
-                ));
+            Ok(n) => {
+                let n = validate_io_count(buffer.len(), n)?;
+                buffer = &buffer[n..];
             }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) => return Err(error),
@@ -158,18 +158,10 @@ pub async fn write_all_vectored<W: AsyncWrite + ?Sized>(
     while remaining != 0 {
         match writer.write_vectored(buffers).await {
             Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
-            Ok(n) if n <= remaining => {
+            Ok(n) => {
+                let n = validate_io_count(remaining, n)?;
                 io::IoSlice::advance_slices(&mut buffers, n);
                 remaining -= n;
-            }
-            Ok(actual) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    InvalidIoCount {
-                        limit: remaining,
-                        actual,
-                    },
-                ));
             }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) => return Err(error),

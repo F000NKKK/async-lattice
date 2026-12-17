@@ -112,6 +112,11 @@ fn cancellation_and_invalid_progress_return_the_owner_exactly_once() {
         panic!("adapter must not report bytes outside the destination");
     };
     assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    let details = error
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<async_lattice_core::io::InvalidIoCount>())
+        .expect("native receive should preserve the shared invalid-count diagnosis");
+    assert_eq!(details.actual, details.limit + 1);
     assert_eq!(drops.load(Ordering::Relaxed), 3);
 }
 

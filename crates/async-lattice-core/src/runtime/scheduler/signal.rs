@@ -1,5 +1,8 @@
 use super::{Queue, TaskId};
-use std::sync::{Arc, Weak, atomic::{AtomicBool, AtomicU8, Ordering}};
+use std::sync::{
+    Arc, Weak,
+    atomic::{AtomicBool, AtomicU8, Ordering},
+};
 use std::task::Wake;
 
 pub(super) const ACTIVE: u8 = 0;

@@ -1,5 +1,6 @@
 use super::*;
 use std::sync::atomic::AtomicUsize;
+use std::task::Wake;
 
 struct DropProbe(Arc<AtomicUsize>);
 

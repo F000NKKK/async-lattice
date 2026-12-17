@@ -23,8 +23,8 @@ mod slots;
 use slots::{TaskId, Tasks};
 
 mod signal;
-use signal::{ACTIVE, CANCELLED, COMPLETED, PANICKED, Signal};
 pub use signal::TaskStatus;
+use signal::{ACTIVE, CANCELLED, COMPLETED, PANICKED, Signal};
 
 struct Work {
     signal: Arc<Signal>,

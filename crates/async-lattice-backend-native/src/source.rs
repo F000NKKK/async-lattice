@@ -6,7 +6,7 @@ use std::{
 };
 
 use async_lattice_core::{
-    io::Buffer,
+    io::{Buffer, validate_io_count},
     runtime::{waiters::drop_guarded, waker::wake_guarded},
 };
 use async_lattice_platform::readiness::{Interest, ReadySource, retry_io};
@@ -75,17 +75,17 @@ impl<T: Send + Sync> Registered<T> {
     where
         B: AsRef<[u8]> + AsMut<[u8]> + Send,
     {
-        let capacity = owner.as_mut().len();
-        if capacity == 0 {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-
         let (count, metadata) = self
-            .read_with(|source| operation(source, owner.as_mut()))
+            .read_with(|source| {
+                let destination = owner.as_mut();
+                let capacity = destination.len();
+                if capacity == 0 {
+                    return Err(io::ErrorKind::InvalidInput.into());
+                }
+                let (count, metadata) = operation(source, destination)?;
+                Ok((validate_io_count(capacity, count)?, metadata))
+            })
             .await?;
-        if count > capacity {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
         let mut received = Buffer::new(owner);
         received
             .retain(0..count)
