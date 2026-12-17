@@ -32,3 +32,5 @@ from a clean checkout of that commit. It verifies the locked graph, publishes on
 missing crate versions in dependency order, and delegates to `gh_release.sh` for
 one `v.X.Y.Z` tag. Use `--dry-run` to inspect the plan; a registry request error
 must stop the operation rather than be treated as an unpublished version.
+The preflight also rebuilds a separate consumer from the workspace package
+archives and runs both README examples plus the native UDP/Materia test.

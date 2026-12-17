@@ -164,6 +164,8 @@ run_preflight() {
         info "Preflight: build and verify all workspace archives ..."
         cargo package "${LOCKED[@]}" --manifest-path "$WS/Cargo.toml" --workspace --all-features --allow-dirty --quiet \
             || die "Workspace archives failed packaging or verification"
+        (cd "$WS" && python3 scripts/check_readme_examples.py --packaged) \
+            || die "Packaged consumer smoke test failed"
     else
         info "Preflight: cargo package --workspace --allow-dirty --list ..."
         cargo package "${LOCKED[@]}" --manifest-path "$WS/Cargo.toml" --workspace --allow-dirty --list --quiet \
