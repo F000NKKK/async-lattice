@@ -46,7 +46,7 @@ fn task_set_prunes_completed_handles_and_cancels_retained_tasks() {
     };
     let mut tasks = TaskSet::default();
     assert!(tasks.is_empty());
-    tasks.spawn(&executor, Box::pin(std::future::pending()));
+    tasks.spawn(&executor as &dyn BackgroundExecutor, std::future::pending());
     assert_eq!(tasks.len(), 1);
     tasks.prune();
     assert_eq!(tasks.len(), 1);
@@ -55,7 +55,7 @@ fn task_set_prunes_completed_handles_and_cancels_retained_tasks() {
     assert!(tasks.is_empty());
     assert_eq!(executor.cancelled.load(Ordering::SeqCst), 0);
     executor.finished.store(false, Ordering::SeqCst);
-    tasks.spawn(&executor, Box::pin(std::future::pending()));
+    tasks.spawn(&executor as &dyn BackgroundExecutor, std::future::pending());
     drop(tasks);
     assert_eq!(executor.cancelled.load(Ordering::SeqCst), 1);
 }
@@ -131,6 +131,11 @@ fn guarded_spawn_supports_static_and_dynamic_dispatch() {
 
     let cancelled = AtomicUsize::new(0);
     let scheduler = Scheduler(&cancelled);
+    let mut tasks = TaskSet::default();
+    tasks.spawn(&scheduler, std::future::pending());
+    assert_eq!(tasks.len(), 1);
+    drop(tasks);
+    assert_eq!(cancelled.swap(0, Ordering::SeqCst), 1);
     let guard = scheduler.spawn_guarded(std::future::pending());
     assert!(!guard.is_finished());
     drop(guard);

@@ -150,12 +150,14 @@ impl<T: BackgroundTask> TaskSet<T> {
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
-}
 
-impl TaskSet<Box<dyn BackgroundTask>> {
-    /// Schedules work and retains the returned cancellation handle.
-    pub fn spawn(&mut self, executor: &dyn BackgroundExecutor, task: BoxTask) {
-        self.insert(executor.spawn(task));
+    /// Schedules work through the typed spawner and retains its handle.
+    pub fn spawn(
+        &mut self,
+        executor: &(impl TaskSpawner<Handle = T> + ?Sized),
+        task: impl Future<Output = ()> + Send + 'static,
+    ) {
+        self.insert(executor.spawn_task(task));
     }
 }
 
