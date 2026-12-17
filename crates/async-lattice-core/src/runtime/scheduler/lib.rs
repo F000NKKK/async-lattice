@@ -189,23 +189,34 @@ impl Scheduler {
     /// Polls or cleans up at most `budget` queued tasks. A self-waking
     /// task joins the end of the FIFO instead of monopolizing the driver.
     pub fn run_ready(&mut self, budget: usize) -> usize {
+        if budget == 0 {
+            return 0;
+        }
         let mut count = 0;
+        let mut state = self.0.lock();
         while count < budget {
-            let mut state = self.0.lock();
             let Some(id) = state.ready.pop_front() else {
                 break;
             };
             let work = state.tasks.take(id);
             drop(state);
             count += 1;
-            let Some(mut work) = work else {
-                continue;
-            };
-            if Self::poll_work(&mut work) {
-                self.0.lock().tasks.restore(id, work);
-            } else {
+            if let Some(mut work) = work {
+                if Self::poll_work(&mut work) {
+                    // Restoring and taking the next ready entry are both
+                    // internal operations. Do not reacquire the queue mutex
+                    // before taking that entry, and always release it before
+                    // calling user code.
+                    state = self.0.lock();
+                    state.tasks.restore(id, work);
+                    continue;
+                }
                 self.remove_finished(id, work);
             }
+            if count == budget {
+                return count;
+            }
+            state = self.0.lock();
         }
         count
     }

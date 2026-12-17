@@ -6,6 +6,12 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Runtime
+
+- Restore a pending task and select the next ready entry under one queue
+  lock. Keep polling and task destruction outside that lock, preserving
+  the FIFO order and the poll budget.
+
 ## [0.4.0] - 2026-12-17
 
 ### Breaking changes
