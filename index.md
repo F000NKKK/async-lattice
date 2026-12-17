@@ -11,7 +11,7 @@ Release 0.2.0; see [CHANGELOG.md](CHANGELOG.md) for release history.
 | --- | --- | --- |
 | async-lattice-core | Executor, scheduler, I/O, timers, queues and synchronization primitives | mem-materia-core |
 | async-lattice-platform | Readiness and domain capability provider contracts | cap-potentia |
-| async-lattice-backend-native | Shared native reactor, runtime, waiter and timer machinery | core, platform, Materia native, target-specific libc |
+| async-lattice-backend-native | Shared native reactor, runtime, waiter and timer machinery | core, platform, target-specific libc |
 | async-lattice-backend-linux | epoll/eventfd provider | backend-native (Linux) |
 | async-lattice-backend-darwin | kqueue/EVFILT_USER provider | backend-native (macOS) |
 | async-lattice-backend-windows | Winsock WSAPoll provider | backend-native (Windows) |

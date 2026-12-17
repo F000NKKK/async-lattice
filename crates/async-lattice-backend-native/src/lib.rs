@@ -4,7 +4,7 @@
 #![cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 #![warn(missing_docs)]
 
-pub mod capability;
+mod capability;
 #[cfg(windows)]
 mod event_wait;
 mod poller;

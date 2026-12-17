@@ -38,7 +38,7 @@ POLICY = {
     CORE: {edge(MATERIA)},
     PLATFORM: {edge(CAP)},
     NATIVE: {
-        edge(CORE), edge(PLATFORM), edge(MATERIA_NATIVE),
+        edge(CORE), edge(PLATFORM),
         edge(MATERIA_NATIVE, kind="dev"),
         edge("libc", 'cfg(any(target_os = "linux", target_os = "macos"))'),
     },
@@ -204,11 +204,12 @@ class BoundaryTests(unittest.TestCase):
         self.dependency(NATIVE, MATERIA_NATIVE)["features"] = []
         self.assertTrue(any("feature requests" in e for e in violations(self.data)))
 
-    def test_materia_pool_does_not_leak_to_production(self):
-        normal = next(d for d in self.package(NATIVE)["dependencies"]
-                      if d["name"] == MATERIA_NATIVE and d["kind"] is None)
-        normal["features"].append("aligned-pool")
-        self.assertTrue(any("feature requests" in e for e in violations(self.data)))
+    def test_materia_native_does_not_leak_into_production_backend(self):
+        normal = self.dependency(NATIVE, MATERIA_NATIVE).copy()
+        normal["kind"] = None
+        normal["features"] = ["runtime-dispatch"]
+        self.package(NATIVE)["dependencies"].append(normal)
+        self.assertTrue(any("forbidden" in e for e in violations(self.data)))
 
     def test_materia_git_source_rejected(self):
         self.dependency(NATIVE, MATERIA_NATIVE)["source"] = (

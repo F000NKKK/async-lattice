@@ -11,7 +11,6 @@ readme = "README.md"
 [dependencies]
 async-lattice-platform.workspace = true
 async-lattice-core.workspace = true
-mem-materia-backend-native.workspace = true
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 libc = "0.2.189"

@@ -1,23 +1,24 @@
 use async_lattice_platform::{Capability, CapabilityProvider, DescribedSet};
 
-struct Synthetic;
+struct Synthetic(Capability);
 
 impl CapabilityProvider for Synthetic {
     type Set = Capability;
 
     fn capabilities(&self) -> Capability {
-        Capability::BMI1
+        self.0
     }
 }
 
 #[test]
-fn provider_reports_missing_requirements() {
-    let provider = Synthetic;
-    let requested = Capability::BMI1.union(Capability::BMI2);
+fn provider_reports_missing_readiness() {
+    let provider = Synthetic(Capability::empty());
+    let requested = Capability::IO_READINESS;
     let error = provider.require(requested).unwrap_err();
     assert_eq!(error.requested(), requested);
-    assert_eq!(error.available(), Capability::BMI1);
-    assert_eq!(error.missing(), Capability::BMI2);
+    assert_eq!(error.available(), Capability::empty());
+    assert_eq!(error.missing(), requested);
+    assert!(Synthetic(requested).require(requested).is_ok());
 }
 
 #[test]

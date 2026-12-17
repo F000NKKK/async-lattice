@@ -163,21 +163,19 @@ integrated changes require CI and benchmark verification before release.
 
 ## Domain-local capability providers
 
-Async Platform defines its own runtime and bitmap flags using Cap Potentia 0.1.0.
-The shared provider trait uses `Set = Capability`; the Async and Materia
-sets remain distinct. The platform dependency is portable, with defaults disabled,
-and provides no runtime, OS detection or implicit readiness.
-The native backend inherits BMI1, BMI2 and POPCNT by named mapping from
-Materia's cached CPU snapshot. An initialized reactor reports its actual
-OS readiness capability; RuntimeHandle delegates to the reactor. No AVX
-or unrelated memory flags are imported. Availability does not imply a
-specialized Async kernel. Core and native Materia use the same published 0.4.0 registry release;
-Core still depends only on Materia Core. SDK alone composes all domains.
-The runtime integration test retains owned Slab leases across Pending,
-then verifies completion and shutdown reclaim the same bounded capacity.
-A separate worker test splits one pool lease into shared immutable ranges,
-cancels one owning task, and checks that the other keeps the slot reserved
-until its own completion. Both views keep their original byte addresses.
+Async Platform uses Cap Potentia 0.1.0 (without default features).
+A successfully initialized Reactor reports `Capability::IO_READINESS`;
+RuntimeHandle delegates to its reactor. The property is the same on Linux,
+Darwin and Windows and does not expose the implementation mechanism.
+Applications obtain the shared `CapabilityProvider<Set = Capability>`
+trait from `async_lattice::platform`. CPU instruction capabilities are owned
+and detected by Materia, not redefined or mapped by Async.
+
+The reactor backend has no production dependency on Materia's native crate;
+only the opt-in facade slab feature uses it at runtime. Integration tests
+retain canonical Materia leases across pending tasks and verify capacity is
+recovered on completion and shutdown. Tests also cover split views across
+tasks, cancellation, and address preservation.
 
 ## Shared asynchronous slab admission
 
