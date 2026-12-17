@@ -122,10 +122,20 @@ impl TaskSpawner for dyn BackgroundExecutor + '_ {
 
 /// Owns background task handles and requests cancellation of outstanding
 /// work on drop. The application still owns scheduling and execution.
-#[derive(Default)]
-pub struct TaskSet(Vec<Box<dyn BackgroundTask>>);
+pub struct TaskSet<T: BackgroundTask = Box<dyn BackgroundTask>>(Vec<T>);
 
-impl TaskSet {
+impl<T: BackgroundTask> Default for TaskSet<T> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<T: BackgroundTask> TaskSet<T> {
+    /// Retains an owned task handle without erasing its type.
+    pub fn insert(&mut self, task: T) {
+        self.0.push(task);
+    }
+
     /// Removes handles whose tasks have finished.
     pub fn prune(&mut self) {
         self.0.retain(|task| !task.is_finished());
@@ -140,14 +150,16 @@ impl TaskSet {
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
+}
 
+impl TaskSet<Box<dyn BackgroundTask>> {
     /// Schedules work and retains the returned cancellation handle.
     pub fn spawn(&mut self, executor: &dyn BackgroundExecutor, task: BoxTask) {
-        self.0.push(executor.spawn(task));
+        self.insert(executor.spawn(task));
     }
 }
 
-impl Drop for TaskSet {
+impl<T: BackgroundTask> Drop for TaskSet<T> {
     fn drop(&mut self) {
         for task in &self.0 {
             task.cancel();

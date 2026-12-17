@@ -145,3 +145,20 @@ fn guarded_spawn_supports_static_and_dynamic_dispatch() {
     drop(guard);
     assert_eq!(executor.cancelled.load(Ordering::SeqCst), 1);
 }
+
+#[test]
+fn task_set_retains_concrete_handles_without_erasure() {
+    let finished = Arc::new(AtomicBool::new(false));
+    let cancelled = Arc::new(AtomicUsize::new(0));
+    let mut tasks = TaskSet::<Handle>::default();
+    tasks.insert(Handle {
+        finished: finished.clone(),
+        cancelled: cancelled.clone(),
+    });
+    assert_eq!(tasks.len(), 1);
+    tasks.prune();
+    assert_eq!(tasks.len(), 1);
+    drop(tasks);
+    assert!(finished.load(Ordering::SeqCst));
+    assert_eq!(cancelled.load(Ordering::SeqCst), 1);
+}
