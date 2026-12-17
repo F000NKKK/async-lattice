@@ -232,10 +232,30 @@ fn idle() {
     });
 }
 
+fn rejected_spawns() {
+    let mut scheduler = Scheduler::new(Waker::noop().clone());
+    let spawner = scheduler.spawner();
+    scheduler.close();
+    for (name, scheduler) in [("spawn_closed", Some(scheduler)), ("spawn_orphaned", None)] {
+        measure(name, OPERATIONS, || {
+            for _ in 0..OPERATIONS {
+                let payload = black_box([1_u8; 64]);
+                let handle = spawner.spawn_task(async move {
+                    black_box(payload);
+                });
+                assert_eq!(handle.status(), TaskStatus::Cancelled);
+                black_box(handle);
+            }
+        });
+        drop(scheduler);
+    }
+}
+
 fn main() {
     println!(
         "case,operations,median_ns_per_op,min_ns_per_op,median_ops_per_sec,alloc_calls,realloc_calls,dealloc_calls,requested_bytes,released_bytes,net_bytes"
     );
+    rejected_spawns();
     idle();
     for budget in [1, 2, 3, 4, 5, 8, 15, 16, 17] {
         bounded_budget(64, budget);
