@@ -29,7 +29,7 @@
 //!
 //! use async_lattice_core::{
 //!     executor::{BackgroundExecutor, BackgroundTask, BoxTask},
-//!     runtime::timer::{TimeoutResult, timeout},
+//!     runtime::timer::timeout,
 //! };
 //!
 //! /// Executor whose timers never fire: the deadline never elapses.
@@ -72,7 +72,7 @@
 //! // for the outcome, so one poll is enough.
 //! assert!(matches!(
 //!     future.as_mut().poll(&mut cx),
-//!     Poll::Ready(TimeoutResult::Value(7))
+//!     Poll::Ready(Ok(7))
 //! ));
 //! # }
 //! ```
@@ -115,37 +115,19 @@ impl Sleep {
             done: false,
         }
     }
-
-    /// Polls the underlying timer to completion.
-    ///
-    /// Safe to call repeatedly: once completed, the elapsed state is latched
-    /// and the finished future is never resumed.
-    pub fn poll_elapsed(&mut self, cx: &mut Context<'_>) -> Poll<()> {
-        if self.done {
-            return Poll::Ready(());
-        }
-        match self.timer.as_mut().poll(cx) {
-            Poll::Ready(()) => {
-                self.done = true;
-                Poll::Ready(())
-            }
-            Poll::Pending => Poll::Pending,
-        }
-    }
-
-    /// Awaits the deadline.
-    pub async fn wait(mut self) {
-        std::future::poll_fn(|cx| self.poll_elapsed(cx)).await
-    }
 }
 
 impl Future for Sleep {
     type Output = ();
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
-        // `Sleep` is `Unpin`: the field is a boxed future. Allow the caller to
-        // poll it directly as a future for `select`-style composition.
-        self.get_mut().poll_elapsed(cx)
+        let this = self.get_mut();
+        if this.done {
+            return Poll::Ready(());
+        }
+        let result = this.timer.as_mut().poll(cx);
+        this.done = result.is_ready();
+        result
     }
 }
 
@@ -166,44 +148,16 @@ impl fmt::Display for TimeoutError {
 
 impl std::error::Error for TimeoutError {}
 
-/// The outcome of racing a user future against a deadline.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TimeoutResult<T> {
-    /// The user future completed before the deadline.
-    Value(T),
-    /// The deadline elapsed first.
-    Elapsed,
-}
-
-impl<T> TimeoutResult<T> {
-    /// Returns the value if the future completed before the deadline.
-    pub fn ok(self) -> Option<T> {
-        match self {
-            TimeoutResult::Value(value) => Some(value),
-            TimeoutResult::Elapsed => None,
-        }
-    }
-
-    /// Converts the outcome into a `Result`, mapping the deadline to
-    /// [`TimeoutError::Elapsed`].
-    pub fn into_result(self) -> Result<T, TimeoutError> {
-        match self {
-            TimeoutResult::Value(value) => Ok(value),
-            TimeoutResult::Elapsed => Err(TimeoutError::Elapsed),
-        }
-    }
-}
-
 /// Races `future` against a deadline built from `executor`'s timer.
 ///
-/// Returns [`TimeoutResult::Value`] when `future` completes first and
-/// [`TimeoutResult::Elapsed`] when `duration` elapses first. The user future is
+/// Returns the value when `future` completes first and
+/// [`TimeoutError::Elapsed`] when the timer wins. The user future is
 /// polled before the timer on every wake-up, so an already-ready future wins
 /// even with a zero duration.
 ///
 /// # Resource lifetimes
 ///
-/// - When the user future wins, the [`Sleep`] timer is dropped as this
+/// - When the user future wins, the executor timer is dropped as this
 ///   function returns, releasing the executor's timer resource.
 /// - When the deadline wins, the user future is dropped, releasing whatever it
 ///   holds (admits, sockets, in-flight slots).
@@ -213,29 +167,20 @@ pub async fn timeout<T>(
     executor: &dyn BackgroundExecutor,
     duration: Duration,
     future: impl Future<Output = T>,
-) -> TimeoutResult<T> {
+) -> Result<T, TimeoutError> {
     timeout_with_future(executor.sleep(duration), future).await
 }
 
-/// Races an operation against a caller-supplied timer without requiring
-/// a task-spawning executor. The operation wins if both are ready on the
-/// same poll. Both futures are dropped when the race finishes or is cancelled.
-pub async fn timeout_with_timer<T>(
-    timer: BoxTask,
-    future: impl Future<Output = T>,
-) -> TimeoutResult<T> {
-    timeout_with_future(timer, future).await
-}
-
-/// Races an operation against a concrete timer future, without boxing either.
+/// Races an operation against a caller-supplied timer.
+/// Both concrete and already boxed futures are accepted without adding boxing.
 /// A ready operation takes precedence over a simultaneously ready timer.
 pub async fn timeout_with_future<T>(
     timer: impl Future<Output = ()>,
     future: impl Future<Output = T>,
-) -> TimeoutResult<T> {
+) -> Result<T, TimeoutError> {
     match super::race::race(future, timer).await {
-        super::race::Either::First(value) => TimeoutResult::Value(value),
-        super::race::Either::Second(()) => TimeoutResult::Elapsed,
+        super::race::Either::First(value) => Ok(value),
+        super::race::Either::Second(()) => Err(TimeoutError::Elapsed),
     }
 }
 
@@ -261,9 +206,9 @@ pub async fn timeout_at<T>(
     clock: &impl Clock,
     deadline: Instant,
     future: impl Future<Output = T>,
-) -> TimeoutResult<T> {
+) -> Result<T, TimeoutError> {
     if clock.now() >= deadline {
-        return TimeoutResult::Elapsed;
+        return Err(TimeoutError::Elapsed);
     }
     timeout_with_deadline(
         clock.sleep_until(deadline),
@@ -273,44 +218,34 @@ pub async fn timeout_at<T>(
     .await
 }
 
-/// Races an operation against a strict absolute deadline and a caller timer.
-/// The timer must wake at the deadline. Unlike [`timeout`], a ready operation
-/// loses if the deadline has already elapsed, including after a long poll.
-/// Both futures are dropped when the race finishes or is cancelled.
-pub async fn timeout_at_with_timer<T>(
-    deadline: Instant,
-    timer: BoxTask,
-    future: impl Future<Output = T>,
-) -> TimeoutResult<T> {
-    timeout_with_deadline(timer, || Instant::now() >= deadline, future).await
-}
-
 /// Strict timeout using a caller-supplied monotonic clock predicate and timer.
 ///
 /// The predicate must report whether the deadline has elapsed, and the timer
 /// must wake at that deadline. Both must use the same clock, including when
 /// the clock is virtual. The predicate is checked before and after polling
 /// the operation. Neither future needs to be boxed by the caller.
+/// For a system-monotonic deadline, pass `|| Instant::now() >= deadline`
+/// and a timer bound to the same deadline.
 pub async fn timeout_with_deadline<T>(
     timer: impl Future<Output = ()>,
     mut expired: impl FnMut() -> bool,
     future: impl Future<Output = T>,
-) -> TimeoutResult<T> {
+) -> Result<T, TimeoutError> {
     let mut future = crate::pin!(future);
     let mut timer = crate::pin!(timer);
     std::future::poll_fn(|cx| {
         if expired() {
-            return Poll::Ready(TimeoutResult::Elapsed);
+            return Poll::Ready(Err(TimeoutError::Elapsed));
         }
         if let Poll::Ready(value) = future.as_mut().poll(cx) {
             return Poll::Ready(if expired() {
-                TimeoutResult::Elapsed
+                Err(TimeoutError::Elapsed)
             } else {
-                TimeoutResult::Value(value)
+                Ok(value)
             });
         }
         if expired() || timer.as_mut().poll(cx).is_ready() {
-            return Poll::Ready(TimeoutResult::Elapsed);
+            return Poll::Ready(Err(TimeoutError::Elapsed));
         }
         Poll::Pending
     })

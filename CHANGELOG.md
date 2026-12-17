@@ -6,6 +6,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Return ordinary `Result<T, TimeoutError>` from timer races and poll or await
+  `Sleep` as a standard future. Pass boxed timers to the same generic
+  `timeout_with_future` or `timeout_with_deadline` used for concrete timers;
+  the former boxed-only wrappers and duplicate result enum are removed.
+
 - Use published Mem Materia 0.4.0 across the workspace, preserving canonical
   ownership and aligned slab leases. Async Platform uses published Cap Potentia
   0.1.0 for the shared provider trait and typed capability sets. Implementors

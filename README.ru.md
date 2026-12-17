@@ -98,10 +98,10 @@ Tokio, `async-io`, `futures::executor` или собственный.
 - ✅ **`BoxTask`**: готовый алиас boxed-задачи для авторов адаптеров
 
 ### Дедлайны
-- ✅ **`Sleep`**: одноразовый дедлайн на таймере executor'а с явной
-  семантикой `poll_elapsed`/`wait`
-- ✅ **`timeout`**: гонка любого future с дедлайном — `TimeoutResult::Value`
-  или `TimeoutError::Elapsed`
+- ✅ **`Sleep`**: одноразовый дедлайн на таймере executor'а;
+  ожидается напрямую через `.await`
+- ✅ **`timeout`**: гонка любого future с дедлайном — `Ok(value)`
+  или `Err(TimeoutError::Elapsed)`
 - ✅ **Детерминированная уборка**: проигравший в гонке уничтожается, его
   ресурсы освобождаются
 
@@ -118,7 +118,7 @@ Tokio, `async-io`, `futures::executor` или собственный.
 | Примитив | Linux | Windows | macOS |
 |---|:---:|:---:|:---:|
 | **Контракт executor'а** (`BackgroundExecutor`, `BackgroundTask`, `BoxTask`) | ✅ | ✅ | ✅ |
-| **Дедлайны** (`Sleep`, `timeout`, `TimeoutResult`, `TimeoutError`) | ✅ | ✅ | ✅ |
+| **Дедлайны** (`Sleep`, `timeout`, `TimeoutError`) | ✅ | ✅ | ✅ |
 | **Семафор** (`Semaphore`, `Permit`, `OwnedPermit`, ...) | ✅ | ✅ | ✅ |
 
 Ядро использует `std`; нативный I/O изолирован в backend-крейтах. CI гоняет полную
@@ -155,7 +155,7 @@ use async_lattice::{
     executor::{BackgroundExecutor, BackgroundTask, BoxTask},
     runtime::{
         semaphore::Semaphore,
-        timer::{TimeoutResult, timeout},
+        timer::timeout,
     },
 };
 
@@ -184,7 +184,7 @@ assert_eq!(sem.available_permits(), 3);
 drop(permit);
 
 let raced = timeout(&executor, Duration::from_millis(1), async { "done" }).await;
-assert!(matches!(raced, TimeoutResult::Value("done")));
+assert!(matches!(raced, Ok("done")));
 # }
 ```
 
@@ -198,7 +198,7 @@ assert!(matches!(raced, TimeoutResult::Value("done")));
 | `BackgroundTask` | `async_lattice::executor` | Handle отмены (`is_finished`, `cancel`) |
 | `BoxTask` | `async_lattice::executor` | `Pin<Box<dyn Future<Output = ()> + Send>>` |
 | `Sleep` | `async_lattice::runtime::timer` | Одноразовый дедлайн на таймере executor'а |
-| `timeout`, `TimeoutResult`, `TimeoutError` | `async_lattice::runtime::timer` | Гонка future с дедлайном |
+| `timeout`, `TimeoutError` | `async_lattice::runtime::timer` | Гонка future с дедлайном |
 | `Semaphore`, `Permit`, `OwnedPermit`, `Acquire`, `AcquireOwned`, `TryAcquireError`, `AcquireError` | `async_lattice::runtime::semaphore` | Ограниченный FIFO-справедливый пул разрешений |
 
 ### Асинхронные макросы

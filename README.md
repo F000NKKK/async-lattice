@@ -105,10 +105,10 @@ crates.io source, without a local patch.
 - ✅ **`BoxTask`**: ready-made boxed task alias for adapter authors
 
 ### Deadlines
-- ✅ **`Sleep`**: single-shot deadline backed by the executor's timer, with
-  explicit `poll_elapsed`/`wait` semantics
+- ✅ **`Sleep`**: single-shot deadline backed by the executor's timer;
+  await it directly
 - ✅ **`timeout`**: race any future against a deadline and get
-  `TimeoutResult::Value` or `TimeoutError::Elapsed`
+  `Ok(value)` or `Err(TimeoutError::Elapsed)`
 - ✅ **Deterministic teardown**: the loser of the race is dropped, and its
   resources are released
 
@@ -125,7 +125,7 @@ crates.io source, without a local patch.
 | Primitive | Linux | Windows | macOS |
 |---|:---:|:---:|:---:|
 | **Executor contract** (`BackgroundExecutor`, `BackgroundTask`, `BoxTask`) | ✅ | ✅ | ✅ |
-| **Deadlines** (`Sleep`, `timeout`, `TimeoutResult`, `TimeoutError`) | ✅ | ✅ | ✅ |
+| **Deadlines** (`Sleep`, `timeout`, `TimeoutError`) | ✅ | ✅ | ✅ |
 | **Semaphore** (`Semaphore`, `Permit`, `OwnedPermit`, ...) | ✅ | ✅ | ✅ |
 
 The core is pure `std`; native I/O is isolated in backend crates. Platform CI
@@ -162,7 +162,7 @@ use async_lattice::{
     executor::{BackgroundExecutor, BackgroundTask, BoxTask},
     runtime::{
         semaphore::Semaphore,
-        timer::{TimeoutResult, timeout},
+        timer::timeout,
     },
 };
 
@@ -191,7 +191,7 @@ assert_eq!(sem.available_permits(), 3);
 drop(permit);
 
 let raced = timeout(&executor, Duration::from_millis(1), async { "done" }).await;
-assert!(matches!(raced, TimeoutResult::Value("done")));
+assert!(matches!(raced, Ok("done")));
 # }
 ```
 
@@ -205,7 +205,7 @@ assert!(matches!(raced, TimeoutResult::Value("done")));
 | `BackgroundTask` | `async_lattice::executor` | Cancellation handle (`is_finished`, `cancel`) |
 | `BoxTask` | `async_lattice::executor` | `Pin<Box<dyn Future<Output = ()> + Send>>` |
 | `Sleep` | `async_lattice::runtime::timer` | Single-shot deadline from the executor timer |
-| `timeout`, `TimeoutResult`, `TimeoutError` | `async_lattice::runtime::timer` | Race a future against a deadline |
+| `timeout`, `TimeoutError` | `async_lattice::runtime::timer` | Race a future against a deadline |
 | `Semaphore`, `Permit`, `OwnedPermit`, `Acquire`, `AcquireOwned`, `TryAcquireError`, `AcquireError` | `async_lattice::runtime::semaphore` | Bounded, FIFO-fair async permit pool |
 
 ### Async macros

@@ -162,7 +162,7 @@ run_preflight() {
 
     if $PUBLISH_ALL; then
         info "Preflight: build and verify all workspace archives ..."
-        cargo package "${LOCKED[@]}" --manifest-path "$WS/Cargo.toml" --workspace --allow-dirty --quiet \
+        cargo package "${LOCKED[@]}" --manifest-path "$WS/Cargo.toml" --workspace --all-features --allow-dirty --quiet \
             || die "Workspace archives failed packaging or verification"
     else
         info "Preflight: cargo package --workspace --allow-dirty --list ..."

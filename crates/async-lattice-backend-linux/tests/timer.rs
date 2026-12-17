@@ -7,7 +7,7 @@ use std::{
 };
 
 use async_lattice_backend_linux::Reactor;
-use async_lattice_core::runtime::timer::{TimeoutResult, timeout_at};
+use async_lattice_core::runtime::timer::{TimeoutError, timeout_at};
 
 #[test]
 fn timer_interrupts_pending_io_without_external_executor() {
@@ -19,7 +19,7 @@ fn timer_interrupts_pending_io_without_external_executor() {
             timeout_at(&reactor, deadline, pending::<()>()),
         )
         .unwrap();
-    assert_eq!(result, TimeoutResult::Elapsed);
+    assert_eq!(result, Err(TimeoutError::Elapsed));
     assert!(Instant::now() >= deadline);
 }
 

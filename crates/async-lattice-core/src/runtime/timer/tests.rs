@@ -146,19 +146,19 @@ fn sleep_requests_duration_and_stays_pending_until_fired() {
 
     let (waker, _count) = counting_waker();
     let mut cx = Context::from_waker(&waker);
-    assert!(sleep.poll_elapsed(&mut cx).is_pending());
+    assert!(Pin::new(&mut sleep).poll(&mut cx).is_pending());
 
     assert_eq!(executor.fire_all(), 1);
-    assert!(sleep.poll_elapsed(&mut cx).is_ready());
+    assert!(Pin::new(&mut sleep).poll(&mut cx).is_ready());
     // Idempotent: a completed timer stays completed.
-    assert!(sleep.poll_elapsed(&mut cx).is_ready());
+    assert!(Pin::new(&mut sleep).poll(&mut cx).is_ready());
 }
 
 #[test]
 fn timeout_returns_value_when_future_wins() {
     let executor = FakeExecutor::default();
     let result = block_on(timeout(&executor, Duration::ZERO, async { 7u8 }));
-    assert_eq!(result, TimeoutResult::Value(7));
+    assert_eq!(result, Ok(7));
     // The timer was requested exactly once.
     assert_eq!(executor.requested().len(), 1);
 }
@@ -178,7 +178,7 @@ fn timeout_elapsed_when_timer_wins() {
     // Fire the timer; the next poll observes the deadline.
     assert_eq!(executor.fire_all(), 1);
     match fut.as_mut().poll(&mut cx) {
-        Poll::Ready(TimeoutResult::Elapsed) => {}
+        Poll::Ready(Err(TimeoutError::Elapsed)) => {}
         other => panic!("expected deadline, got {other:?}"),
     }
 }
@@ -208,7 +208,7 @@ fn user_future_dropped_on_deadline() {
     executor.fire_all();
     assert!(matches!(
         fut.as_mut().poll(&mut cx),
-        Poll::Ready(TimeoutResult::Elapsed)
+        Poll::Ready(Err(TimeoutError::Elapsed))
     ));
     assert!(
         dropped.load(Ordering::Acquire),
@@ -231,10 +231,7 @@ fn timer_dropped_when_future_wins() {
         0,
         "timer future is alive before the losing side is dropped"
     );
-    assert!(matches!(
-        fut.as_mut().poll(&mut cx),
-        Poll::Ready(TimeoutResult::Value(1))
-    ));
+    assert!(matches!(fut.as_mut().poll(&mut cx), Poll::Ready(Ok(1))));
     assert_eq!(executor.requested().len(), 1);
     // Drop the completed timeout so its captured state (including any timer
     // future) is released.
@@ -273,7 +270,7 @@ fn user_future_dropped_on_deadline_is_observed() {
     executor.fire_all();
     assert!(matches!(
         fut.as_mut().poll(&mut cx),
-        Poll::Ready(TimeoutResult::Elapsed)
+        Poll::Ready(Err(TimeoutError::Elapsed))
     ));
     assert!(dropped.load(Ordering::Acquire), "user future dropped");
     // The timer future has already resolved; drop the finished timeout to
@@ -286,18 +283,7 @@ fn user_future_dropped_on_deadline_is_observed() {
 fn zero_duration_prefers_ready_future() {
     let executor = FakeExecutor::default();
     let result = block_on(timeout(&executor, Duration::ZERO, async { "ready" }));
-    assert_eq!(result, TimeoutResult::Value("ready"));
-}
-
-#[test]
-fn result_helpers() {
-    let value: TimeoutResult<u8> = TimeoutResult::Value(3);
-    assert_eq!(value.clone().ok(), Some(3));
-    assert_eq!(value.into_result(), Ok(3));
-
-    let elapsed: TimeoutResult<u8> = TimeoutResult::Elapsed;
-    assert_eq!(elapsed.clone().ok(), None);
-    assert_eq!(elapsed.into_result(), Err(TimeoutError::Elapsed));
+    assert_eq!(result, Ok("ready"));
 }
 
 #[test]
@@ -327,23 +313,23 @@ fn fired_timer_wakes_registered_task() {
 }
 
 #[test]
-fn strict_expired_deadline_does_not_poll_operation() {
-    let result = block_on(timeout_at_with_timer(
-        Instant::now(),
-        Box::pin(std::future::pending()),
-        std::future::poll_fn(|_| -> Poll<()> { panic!("expired operation polled") }),
+fn strict_boxed_timer_cancels_pending_operation() {
+    let timer: BoxTask = Box::pin(std::future::ready(()));
+    let result = block_on(timeout_with_deadline(
+        timer,
+        || false,
+        std::future::pending::<()>(),
     ));
-    assert_eq!(result, TimeoutResult::Elapsed);
+    assert_eq!(result, Err(TimeoutError::Elapsed));
 }
 
 #[test]
-fn strict_timer_cancels_pending_operation() {
-    let result = block_on(timeout_at_with_timer(
-        Instant::now() + Duration::from_secs(60),
-        Box::pin(std::future::ready(())),
-        std::future::pending::<()>(),
-    ));
-    assert_eq!(result, TimeoutResult::Elapsed);
+fn boxed_timer_uses_the_same_operation_first_race() {
+    let timer: BoxTask = Box::pin(std::future::ready(()));
+    assert_eq!(
+        block_on(timeout_with_future(timer, std::future::ready(7))),
+        Ok(7)
+    );
 }
 
 #[test]
@@ -353,7 +339,7 @@ fn concrete_timer_preserves_operation_first_semantics() {
             std::future::ready(()),
             std::future::ready(7),
         )),
-        TimeoutResult::Value(7)
+        Ok(7)
     );
 }
 
@@ -368,7 +354,7 @@ fn strict_virtual_deadline_rejects_late_ready_value() {
             Poll::Ready(Box::new(7))
         }),
     ));
-    assert_eq!(result, TimeoutResult::Elapsed);
+    assert_eq!(result, Err(TimeoutError::Elapsed));
 }
 
 #[test]
@@ -378,7 +364,7 @@ fn strict_virtual_deadline_does_not_poll_expired_operation() {
         || true,
         std::future::poll_fn(|_| -> Poll<()> { panic!("expired operation polled") }),
     ));
-    assert_eq!(result, TimeoutResult::Elapsed);
+    assert_eq!(result, Err(TimeoutError::Elapsed));
 }
 
 struct ManualClock {
@@ -415,7 +401,7 @@ fn expired_clock_deadline_does_not_arm_timer_or_poll_operation() {
         now,
         std::future::poll_fn(|_| -> Poll<()> { panic!("expired operation polled") }),
     ));
-    assert_eq!(result, TimeoutResult::Elapsed);
+    assert_eq!(result, Err(TimeoutError::Elapsed));
     assert_eq!(clock.registrations.load(Ordering::SeqCst), 0);
 }
 
@@ -435,6 +421,6 @@ fn advancing_clock_rejects_late_ready_result() {
             Poll::Ready(7)
         }),
     ));
-    assert_eq!(result, TimeoutResult::Elapsed);
+    assert_eq!(result, Err(TimeoutError::Elapsed));
     assert_eq!(clock.registrations.load(Ordering::SeqCst), 1);
 }
