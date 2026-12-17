@@ -85,9 +85,9 @@ pool is provided. A Windows IOCP completion backend remains a future extension.
   stable re-exports, so the whole ecosystem shares one reviewed contract
   instead of duplicating subtle async plumbing.
 
-The development branch uses published Mem Materia 0.4.0 and Cap Potentia 0.1.0.
+The workspace uses published Mem Materia 0.4.0 and Cap Potentia 0.1.0.
 
-> **Release 0.3.0:** Rust 1.100+, edition 2024, and canonical Mem Materia 0.3.0.
+> **Release 0.3.0:** Rust 1.100+, edition 2024.
 > See [CHANGELOG.md](CHANGELOG.md) for the release history.
 
 To verify the core and platform archives, run
