@@ -1,12 +1,8 @@
 //! Executor-independent scheduling interfaces for background work.
 //!
-//! The crate never starts a runtime or a thread of its own. Every place that
-//! needs to run work in the background, wait for a deadline, or wake a waiting
-//! task goes through the application-owned [`BackgroundExecutor`]. The public
-//! contracts in this module — [`BackgroundExecutor`], [`BackgroundTask`] and
-//! [`BoxTask`] — mention no runtime crate, so an application may supply a
-//! Tokio, `async-io`, `futures::executor` or custom scheduler without the
-//! library knowing which one is in use.
+//! The crate never starts a runtime or a thread of its own. Scheduling contracts separate the native runtime from portable task ownership.
+//! [`TaskSpawner`] accepts concrete futures and returns concrete handles;
+//! [`BackgroundExecutor`] provides explicit dynamic dispatch when needed.
 //!
 //! # Cancellation
 //!
@@ -39,37 +35,6 @@ impl<T: BackgroundTask + ?Sized> BackgroundTask for Box<T> {
 
     fn cancel(&self) {
         (**self).cancel();
-    }
-}
-
-/// Owns a task handle and requests cancellation when dropped.
-///
-/// Concrete handles stay inline: the guard adds no heap allocation, clone
-/// or synchronization. Boxed handles from a dynamic executor are also
-/// supported. Cancellation is nonblocking and repeat-safe by contract.
-#[derive(Debug)]
-pub struct TaskGuard<T: BackgroundTask>(T);
-
-impl<T: BackgroundTask> TaskGuard<T> {
-    /// Takes ownership of an already scheduled task.
-    pub fn new(task: T) -> Self {
-        Self(task)
-    }
-
-    /// Reports whether the owned task has finished or been cancelled.
-    pub fn is_finished(&self) -> bool {
-        self.0.is_finished()
-    }
-
-    /// Requests cancellation without consuming the guard.
-    pub fn cancel(&self) {
-        self.0.cancel();
-    }
-}
-
-impl<T: BackgroundTask> Drop for TaskGuard<T> {
-    fn drop(&mut self) {
-        self.0.cancel();
     }
 }
 
@@ -120,7 +85,10 @@ impl TaskSpawner for dyn BackgroundExecutor + '_ {
     }
 }
 
+mod task_guard;
 mod task_set;
+
+pub use task_guard::TaskGuard;
 pub use task_set::TaskSet;
 
 #[cfg(all(test, feature = "test-support"))]
