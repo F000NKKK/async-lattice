@@ -6,6 +6,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Task sets retain concrete cancellation handles and schedule through `TaskSpawner`.
+  Dynamic handles must be selected explicitly; no default boxed handle type.
+
 - Return ordinary `Result<T, TimeoutError>` from timer races and poll or await
   `Sleep` as a standard future. Pass boxed timers to the same generic
   `timeout_with_future` or `timeout_with_deadline` used for concrete timers;
