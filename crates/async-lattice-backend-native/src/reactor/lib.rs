@@ -220,7 +220,7 @@ impl Reactor {
         let expired = self.0.dispatch_timers();
         #[cfg(windows)]
         let expired = expired + self.0.event_waits.dispatch();
-        let timeout = if expired != 0 {
+        let timeout = if expired != 0 || timeout.is_zero() {
             Duration::ZERO
         } else {
             let state = self.0.lock();
