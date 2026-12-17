@@ -64,51 +64,49 @@ impl Runtime {
         deadline: Instant,
         future: impl Future<Output = T>,
     ) -> io::Result<T> {
-        let waker = self.reactor.driver_waker();
-        let mut cx = Context::from_waker(&waker);
-        let mut future = async_lattice_core::pin!(future);
-        loop {
-            if Instant::now() >= deadline {
-                return Err(io::ErrorKind::TimedOut.into());
-            }
-            if let Poll::Ready(value) = future.as_mut().poll(&mut cx) {
-                if Instant::now() >= deadline {
-                    return Err(io::ErrorKind::TimedOut.into());
-                }
-                return Ok(value);
-            }
-
-            self.scheduler.run_ready(POLL_BUDGET);
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            let timeout = if self.scheduler.has_ready() {
-                Duration::ZERO
-            } else {
-                remaining
-            };
-            self.reactor.wait(timeout)?;
-        }
+        self.drive(future, Some(deadline))
     }
 
     pub(crate) fn run_worker(
         &mut self,
         stopped: async_lattice_core::runtime::oneshot::Receiver<()>,
     ) -> io::Result<()> {
+        // Either an explicit stop or dropping its sender ends the worker.
+        let _ = self.drive(stopped, None)?;
+        self.shutdown();
+        Ok(())
+    }
+
+    fn drive<T>(
+        &mut self,
+        future: impl Future<Output = T>,
+        deadline: Option<Instant>,
+    ) -> io::Result<T> {
         // A stop or enqueued task wakes the reactor. The finite idle timeout
         // is only a fallback and keeps time conversion portable.
         const IDLE_WAIT: Duration = Duration::from_secs(60);
+        let expired = || deadline.is_some_and(|end| Instant::now() >= end);
         let waker = self.reactor.driver_waker();
         let mut cx = Context::from_waker(&waker);
-        let mut stopped = async_lattice_core::pin!(stopped);
+        let mut future = async_lattice_core::pin!(future);
         loop {
-            if stopped.as_mut().poll(&mut cx).is_ready() {
-                self.shutdown();
-                return Ok(());
+            if expired() {
+                return Err(io::ErrorKind::TimedOut.into());
             }
+            if let Poll::Ready(value) = future.as_mut().poll(&mut cx) {
+                if expired() {
+                    return Err(io::ErrorKind::TimedOut.into());
+                }
+                return Ok(value);
+            }
+
             self.scheduler.run_ready(POLL_BUDGET);
             let timeout = if self.scheduler.has_ready() {
                 Duration::ZERO
             } else {
-                IDLE_WAIT
+                deadline.map_or(IDLE_WAIT, |end| {
+                    end.saturating_duration_since(Instant::now())
+                })
             };
             self.reactor.wait(timeout)?;
         }
@@ -161,5 +159,52 @@ impl BackgroundExecutor for RuntimeHandle {
                 pending::<()>().await;
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{cell::Cell, future::poll_fn, sync::Arc};
+
+    #[test]
+    fn expired_root_is_never_polled_and_runtime_can_be_driven_again() {
+        let mut runtime = Runtime::new().unwrap();
+        let polls = Cell::new(0);
+        let value = poll_fn(|_| {
+            polls.set(polls.get() + 1);
+            Poll::Ready(7)
+        });
+        let error = runtime.block_on_until(Instant::now(), value).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert_eq!(polls.get(), 0);
+        assert_eq!(
+            runtime
+                .block_on_until(Instant::now() + Duration::from_secs(2), async { 7 })
+                .unwrap(),
+            7
+        );
+    }
+
+    #[test]
+    fn worker_stop_closes_pending_task_admission_without_polling_tasks() {
+        let mut runtime = Runtime::new().unwrap();
+        let handle = runtime.handle();
+        let retained = Arc::new(());
+        let task_owner = Arc::clone(&retained);
+        let polled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let task_polled = Arc::clone(&polled);
+        let task = handle.spawn_task(async move {
+            drop(task_owner);
+            task_polled.store(true, std::sync::atomic::Ordering::Relaxed);
+        });
+        assert_eq!(Arc::strong_count(&retained), 2);
+        let (stop, stopped) = async_lattice_core::runtime::oneshot::channel();
+        drop(stop);
+        runtime.run_worker(stopped).unwrap();
+        assert_eq!(Arc::strong_count(&retained), 1);
+        assert!(!polled.load(std::sync::atomic::Ordering::Relaxed));
+        assert!(task.is_finished());
+        assert_eq!(runtime.task_count(), 0);
     }
 }
