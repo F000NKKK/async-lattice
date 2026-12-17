@@ -1,54 +1,32 @@
 //! Async-specific capability flags and provider contracts.
 
-/// Capabilities relevant to Async bitmap kernels and native I/O.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Capability(u32);
+pub use cap_potentia::{CapabilityProvider, DescribedSet};
 
-impl Capability {
-    /// No optional capabilities.
-    pub const NONE: Self = Self(0);
-    /// Bit manipulation instructions for bitmap scanning.
-    pub const BMI1: Self = Self(1 << 0);
-    /// Bit deposit/extract instructions for bitmap selection.
-    pub const BMI2: Self = Self(1 << 1);
-    /// Hardware population count for bitmap accounting.
-    pub const POPCNT: Self = Self(1 << 2);
-    /// A successfully initialized Linux epoll reactor.
-    pub const EPOLL: Self = Self(1 << 3);
-    /// A successfully initialized macOS kqueue reactor.
-    pub const KQUEUE: Self = Self(1 << 4);
-    /// A successfully initialized Windows WSAPoll reactor.
-    pub const WSAPOLL: Self = Self(1 << 5);
-
-    /// Combines capability requirements.
-    pub const fn union(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-
-    /// Retains only shared capabilities.
-    pub const fn intersection(self, other: Self) -> Self {
-        Self(self.0 & other.0)
-    }
-
-    /// Tests whether all requested capabilities are present.
-    pub const fn contains(self, required: Self) -> bool {
-        self.0 & required.0 == required.0
-    }
-
-    /// Removes capabilities disabled by policy.
-    pub const fn without(self, disabled: Self) -> Self {
-        Self(self.0 & !disabled.0)
+cap_potentia::capabilities! {
+    /// Capabilities relevant to Async bitmap kernels and native I/O.
+    pub Capability: u32 {
+        /// Bit manipulation instructions for bitmap scanning.
+        BMI1 = 1 << 0,
+        /// Bit deposit/extract instructions for bitmap selection.
+        BMI2 = 1 << 1,
+        /// Hardware population count for bitmap accounting.
+        POPCNT = 1 << 2,
+        /// A successfully initialized Linux epoll reactor.
+        EPOLL = 1 << 3,
+        /// A successfully initialized macOS kqueue reactor.
+        KQUEUE = 1 << 4,
+        /// A successfully initialized Windows WSAPoll reactor.
+        WSAPOLL = 1 << 5,
     }
 }
 
-/// Reports the available Async capabilities of a provider.
-pub trait CapabilityProvider {
-    /// Returns the provider's capability set.
-    fn capabilities(&self) -> Capability;
+impl Capability {
+    /// No optional capabilities.
+    pub const NONE: Self = Self::empty();
 
-    /// Tests every requested capability.
-    fn supports(&self, required: Capability) -> bool {
-        self.capabilities().contains(required)
+    /// Removes capabilities disabled by policy.
+    pub const fn without(self, disabled: Self) -> Self {
+        self.difference(disabled)
     }
 }
 
@@ -82,6 +60,25 @@ pub fn select<T: Copy>(available: Capability, candidates: &[Candidate<T>], fallb
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn published_flags_keep_their_bits_and_metadata() {
+        let flags = [
+            Capability::BMI1,
+            Capability::BMI2,
+            Capability::POPCNT,
+            Capability::EPOLL,
+            Capability::KQUEUE,
+            Capability::WSAPOLL,
+        ];
+        for (index, flag) in flags.into_iter().enumerate() {
+            assert_eq!(flag.bits(), 1 << index);
+            assert_eq!(Capability::from_bits(flag.bits()), Some(flag));
+        }
+        assert_eq!(Capability::from_bits(1 << 6), None);
+        assert_eq!(Capability::ALL.without(Capability::EPOLL).bits(), 0b110111);
+        assert!(Capability::NONE.is_empty());
+    }
 
     #[test]
     fn all_flag_sets_select_only_matching_requirements() {

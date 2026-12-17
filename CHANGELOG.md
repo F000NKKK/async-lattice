@@ -6,6 +6,12 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Use published Mem Materia 0.4.0 across the workspace, preserving canonical
+  ownership and aligned slab leases. Async Platform uses published Cap Potentia
+  0.1.0 for the shared provider trait and typed capability sets. Implementors
+  now declare `type Set = Capability`; runtime detection and flag meanings
+  are unchanged.
+
 ## [0.3.0] - 2026-12-17
 
 - Migrate to the published Mem Materia 0.3.0 registry packages and their

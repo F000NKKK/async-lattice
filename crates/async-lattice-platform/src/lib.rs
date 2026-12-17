@@ -4,4 +4,4 @@
 
 pub mod capability;
 pub mod readiness;
-pub use capability::{Capability, CapabilityProvider};
+pub use capability::{Capability, CapabilityProvider, DescribedSet};

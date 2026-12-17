@@ -61,6 +61,24 @@ dependencies = [
 [[package]]
 name = "async-lattice-platform"
 version = "0.3.0"
+dependencies = [
+ "cap-potentia",
+]
+
+[[package]]
+name = "cap-potentia"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a3e3e09e666b52a4cd595e7c58c149d2e35db801ce5e78af1538aab62ec5566d"
+dependencies = [
+ "cap-potentia-core",
+]
+
+[[package]]
+name = "cap-potentia-core"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0cfc7ba6bf5d525ceca755cbb8d340625e65e155eaf47ca0f8da9c4ed510bccb"
 
 [[package]]
 name = "libc"
@@ -70,9 +88,9 @@ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
 name = "mem-materia-backend-native"
-version = "0.3.0"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ce6687be4811d9dead23213af255990b8fe9990c9df44d73b978b57bcac4a6ec"
+checksum = "5b561820597500bb56bd62bfec206ad3940a4f628ef0e140f379f37739e79f6f"
 dependencies = [
  "mem-materia-core",
  "mem-materia-platform",
@@ -80,12 +98,15 @@ dependencies = [
 
 [[package]]
 name = "mem-materia-core"
-version = "0.3.0"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c34904d0e92c0c398bfb09229fda9128f729cf72e60e9e321902c0f23db7a07d"
+checksum = "f83d2a6f015a12eb250afca969ff9260e3dfb99e0966d88ced8d3d59b96ac5d8"
 
 [[package]]
 name = "mem-materia-platform"
-version = "0.3.0"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f8f60bdcb79997d1c454ac7b3535dd456b5a7944f78b4baf4b61aedb0c942b84"
+checksum = "f672f134b2140fd228263bfdd70dfc37f8b79543ae67c15a57ff46bf4769099c"
+dependencies = [
+ "cap-potentia",
+]

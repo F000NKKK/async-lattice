@@ -13,7 +13,7 @@ The workspace follows the Net Lattice pattern without an artificial model crate.
 
 - `async-lattice-core`: portable executor, I/O, synchronization and scheduler
   primitives; canonical Materia memory dependency only, no native provider or implicit runtime.
-- `async-lattice-platform`: dependency-free readiness provider ports.
+- `async-lattice-platform`: readiness provider ports and domain capability declarations on portable Cap Potentia.
 - `async-lattice-backend-native`: shared native runtime/reactor machinery;
   depends on core and platform; target-specific syscall dependencies stay here.
 - `async-lattice-backend-linux`, `-darwin`, `-windows`: target-specific
@@ -28,7 +28,7 @@ Materia; Async re-exports its memory types rather than defining duplicates.
 ## Hard constraints
 
 - **Core dependency boundary.** Only canonical `mem-materia-core` is allowed
-  as a normal core dependency. Platform stays dependency-free; core has no
+  as a normal core dependency. Platform may only depend on portable Cap Potentia; core has no
   dev/build dependencies and `test-support` introduces no dependencies.
 - **Portable API.** Core public production items remain feature-independent;
   test helpers use `test-support`. Native capabilities are opt-in through the

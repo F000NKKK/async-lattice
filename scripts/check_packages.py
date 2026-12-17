@@ -13,7 +13,9 @@ CORE = "async-lattice-core"
 PLATFORM = "async-lattice-platform"
 MATERIA = "mem-materia-core"
 SOURCE = "registry+https://github.com/rust-lang/crates.io-index"
-VERSION = "0.3.0"
+VERSION = "0.4.0"
+CAP = "cap-potentia"
+CAP_VERSION = "0.1.0"
 MATERIA_PACKAGES = {MATERIA, "mem-materia-platform", "mem-materia-backend-native"}
 
 
@@ -46,18 +48,22 @@ def check_registry_manifest(target, package):
     with tarfile.open(archive, "r:gz") as packed:
         manifest = packed.extractfile(f"{name}-{version}/Cargo.toml")
         normalized = tomllib.loads(manifest.read().decode())
-    if name == CORE:
-        dependency = normalized["dependencies"][MATERIA]
-        source_keys = {"git", "path", "registry", "registry-index"}
-        if (dependency.get("version") != VERSION or
-                source_keys & dependency.keys() or
-                dependency.get("default-features") is not False):
-            raise SystemExit(f"unexpected packaged Materia dependency: {dependency}")
+    dep_name, expected_version = (MATERIA, VERSION) if name == CORE else (CAP, CAP_VERSION)
+    dependency = normalized["dependencies"][dep_name]
+    source_keys = {"git", "path", "registry", "registry-index"}
+    if (dependency.get("version") != expected_version or
+            source_keys & dependency.keys() or
+            dependency.get("default-features") is not False):
+        raise SystemExit(f"unexpected packaged {dep_name} dependency: {dependency}")
 
 
 def main():
     graph = metadata()
     check_materia(graph)
+    for name in (CAP, CAP + "-core"):
+        resolved = {(p["version"], p["source"]) for p in graph["packages"] if p["name"] == name}
+        if resolved != {(CAP_VERSION, SOURCE)}:
+            raise SystemExit(f"unexpected resolved {name} packages: {resolved}")
     packages = {
         pkg["name"]: pkg for pkg in graph["packages"]
         if pkg["id"] in graph["workspace_members"]
@@ -70,7 +76,7 @@ def main():
                 cwd=ROOT, env=dict(os.environ, CARGO_TARGET_DIR=str(target)), check=True,
             )
             check_registry_manifest(target, packages[name])
-    print("Verified both archives against published Materia; no local patch.")
+    print("Verified both archives against published Materia and Cap Potentia; no local patch.")
 
 
 if __name__ == "__main__":

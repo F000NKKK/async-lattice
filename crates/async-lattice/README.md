@@ -9,7 +9,7 @@
 
 ## Overview
 
-The facade re-exports executor, I/O, synchronization and scheduling primitives from Async Lattice Core, and readiness contracts from Async Lattice Platform. Core uses the canonical Mem Materia 0.3.0 memory types. Default features are empty; the `native` feature enables the matching backend on Linux, macOS or Windows. Applications explicitly construct and drive a `Runtime` or create a `ThreadPool` with a nonzero worker count. No runtime is started implicitly.
+The facade re-exports executor, I/O, synchronization and scheduling primitives from Async Lattice Core, and readiness contracts from Async Lattice Platform. Core uses the canonical Mem Materia 0.4.0 memory types. Default features are empty; the `native` feature enables the matching backend on Linux, macOS or Windows. Applications explicitly construct and drive a `Runtime` or create a `ThreadPool` with a nonzero worker count. No runtime is started implicitly.
 
 ## Installation
 

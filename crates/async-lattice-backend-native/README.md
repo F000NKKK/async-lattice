@@ -9,7 +9,7 @@
 
 ## Overview
 
-Shared reactor, registered I/O, monotonic timers, explicit `Runtime` and `ThreadPool` for Linux, macOS and Windows. Uses Mem Materia 0.3.0 capability reporting and canonical memory ownership. Reactor construction does not start a worker; applications explicitly drive the runtime or construct a worker pool. Windows event waits use the OS thread pool solely to notify the driver.
+Shared reactor, registered I/O, monotonic timers, explicit `Runtime` and `ThreadPool` for Linux, macOS and Windows. Uses Mem Materia 0.4.0 capability reporting and canonical memory ownership. Reactor construction does not start a worker; applications explicitly drive the runtime or construct a worker pool. Windows event waits use the OS thread pool solely to notify the driver.
 
 ## Installation
 

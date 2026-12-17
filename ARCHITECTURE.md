@@ -9,7 +9,7 @@ Async Lattice 0.3.0 uses Rust 1.100+, edition 2024, and Cargo resolver 3.
 Modelled on Net Lattice, with core and platform as independent foundations:
 
 - async-lattice-core: portable primitives, I/O and executor contracts; depends only on Materia Core.
-- async-lattice-platform: dependency-free readiness provider traits.
+- async-lattice-platform: readiness provider traits and Cap Potentia capability declarations.
 - async-lattice-backend-native: shared runtime/reactor implementation over core and platform.
 - async-lattice-backend-linux, -darwin, -windows: OS-specific entry points into the native backend.
 - async-lattice: facade composing the core, platform and optional target backend.
@@ -134,7 +134,7 @@ and lease-release tests guard the unchanged-byte handoff.
 
 ## Canonical memory types
 
-Async Core uses the published `mem-materia-core` 0.3.0 dependency with defaults disabled.
+Async Core uses the published `mem-materia-core` 0.4.0 dependency with defaults disabled.
 The six former Async definitions are removed; existing I/O names are direct
 re-exports, not wrappers. Core has no executor dependency. Platform remains
 independent. Verify the ordinary CI matrix and package availability before
@@ -163,12 +163,15 @@ integrated changes require CI and benchmark verification before release.
 
 ## Domain-local capability providers
 
-Async Platform defines runtime and bitmap capabilities without dependencies.
+Async Platform defines its own runtime and bitmap flags using Cap Potentia 0.1.0.
+The shared provider trait uses `Set = Capability`; the Async and Materia
+sets remain distinct. The platform dependency is portable, with defaults disabled,
+and provides no runtime, OS detection or implicit readiness.
 The native backend inherits BMI1, BMI2 and POPCNT by named mapping from
 Materia's cached CPU snapshot. An initialized reactor reports its actual
 OS readiness capability; RuntimeHandle delegates to the reactor. No AVX
 or unrelated memory flags are imported. Availability does not imply a
-specialized Async kernel. Core and native Materia use the same published 0.3.0 registry release;
+specialized Async kernel. Core and native Materia use the same published 0.4.0 registry release;
 Core still depends only on Materia Core. SDK alone composes all domains.
 The runtime integration test retains owned Slab leases across Pending,
 then verifies completion and shutdown reclaim the same bounded capacity.
@@ -188,11 +191,11 @@ independent leases retain both metadata owners. Field drop order returns
 the slot before the permit wakes a waiter. Protocol and tunnel crates
 consume this common policy rather than implementing a second async pool.
 Downstream consumers must coordinate the canonical Materia version when
-migrating to Async Lattice 0.3.0.
+migrating to the new Async Lattice workspace.
 
 ### Published Materia dependency
 
-Core and native packages use Mem Materia 0.3.0 from crates.io. The lockfile
+Core and native packages use Mem Materia 0.4.0 from crates.io. The lockfile
 records the published registry checksums. Architecture checks reject all Git
 sources, including the former development revision; the package gate verifies
 the resolved versions and normalized registry manifests.

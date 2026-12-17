@@ -85,12 +85,14 @@ pool is provided. A Windows IOCP completion backend remains a future extension.
   stable re-exports, so the whole ecosystem shares one reviewed contract
   instead of duplicating subtle async plumbing.
 
+The development branch uses published Mem Materia 0.4.0 and Cap Potentia 0.1.0.
+
 > **Release 0.3.0:** Rust 1.100+, edition 2024, and canonical Mem Materia 0.3.0.
 > See [CHANGELOG.md](CHANGELOG.md) for the release history.
 
 To verify the core and platform archives, run
 `python3 scripts/check_packages.py` (Python 3.11+). The check verifies the
-archives against the published Mem Materia 0.3.0 crates using the locked
+archives against the published Materia and Cap Potentia crates using the locked
 crates.io source, without a local patch.
 
 ## 🌟 Key Features

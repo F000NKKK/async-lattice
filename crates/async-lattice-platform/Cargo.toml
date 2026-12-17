@@ -9,3 +9,4 @@ description = "Platform-neutral readiness contracts for Async Lattice."
 readme = "README.md"
 
 [dependencies]
+cap-potentia.workspace = true

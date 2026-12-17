@@ -9,7 +9,7 @@
 
 ## Overview
 
-Dependency-free readiness provider contracts, retry helpers and domain-local capability reporting. Contains no OS-specific reactor implementation, executor or hardware detection.
+Readiness provider contracts, retry helpers and domain-local capability reporting built on portable Cap Potentia. Contains no OS-specific reactor implementation, executor or hardware detection.
 
 ## Installation
 

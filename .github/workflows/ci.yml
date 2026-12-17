@@ -1,6 +1,6 @@
 name: CI
 
-# Core uses canonical Materia; platform remains dependency-free. Native backends are
+# Core uses canonical Materia; platform uses portable Cap Potentia. Native backends are
 # tested separately through the workspace feature matrix.
 
 on:
@@ -86,7 +86,7 @@ jobs:
             count=$(printf '%s\n' "$deps" | wc -l)
             if [ "$count" -ne 2 ] ||
                ! printf '%s\n' "$deps" | grep -Eq '^async-lattice-core v[0-9]+\.[0-9]+\.[0-9]+([[:space:]]|$)' ||
-               ! printf '%s\n' "$deps" | grep -Eq '^mem-materia-core v0\.3\.0([[:space:]]|$)'; then
+               ! printf '%s\n' "$deps" | grep -Eq '^mem-materia-core v0\.4\.0([[:space:]]|$)'; then
               printf 'Unexpected core dependency graph:\n%s\n' "$deps"
               exit 1
             fi
@@ -107,7 +107,7 @@ jobs:
         run: bash scripts/test_release.sh
       - name: cargo package --list
         run: cargo package --list --workspace --allow-dirty
-      - name: Verify foundation packages against published Materia
+      - name: Verify foundation packages against published Materia and Cap Potentia
         run: python3 scripts/check_packages.py
 
   miri-runtime-stabilization:

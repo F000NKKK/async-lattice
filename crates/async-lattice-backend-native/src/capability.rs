@@ -14,10 +14,10 @@ use mem_materia_backend_native::hardware::{
 pub struct NativeCapabilities;
 
 impl CapabilityProvider for NativeCapabilities {
+    type Set = Capability;
+
     fn capabilities(&self) -> Capability {
-        map_memory(
-            mem_materia_backend_native::hardware::CapabilityProvider::capabilities(&MemoryProvider),
-        )
+        map_memory(MemoryProvider.capabilities())
     }
 }
 
@@ -33,6 +33,8 @@ fn map_memory(memory: MemoryCapability) -> Capability {
 }
 
 impl CapabilityProvider for Reactor {
+    type Set = Capability;
+
     fn capabilities(&self) -> Capability {
         #[cfg(target_os = "linux")]
         let readiness = Capability::EPOLL;
@@ -45,6 +47,8 @@ impl CapabilityProvider for Reactor {
 }
 
 impl CapabilityProvider for RuntimeHandle {
+    type Set = Capability;
+
     fn capabilities(&self) -> Capability {
         self.reactor().capabilities()
     }
@@ -79,7 +83,7 @@ mod tests {
             }
             assert_eq!(map_memory(input), expected);
         }
-        assert_eq!(map_memory(MemoryCapability::NONE), Capability::NONE);
+        assert_eq!(map_memory(MemoryCapability::empty()), Capability::NONE);
     }
 
     #[test]

@@ -9,7 +9,7 @@
 
 ## Overview
 
-Executor-neutral futures, owned-buffer I/O, fair semaphores, timers, event channels, reusable waiter registration and explicit scheduling primitives. Its sole normal dependency is `mem-materia-core` 0.3.0; memory ownership types are re-exported rather than duplicated. No runtime is started implicitly. The `test-support` feature is for deterministic tests.
+Executor-neutral futures, owned-buffer I/O, fair semaphores, timers, event channels, reusable waiter registration and explicit scheduling primitives. Its sole normal dependency is `mem-materia-core` 0.4.0; memory ownership types are re-exported rather than duplicated. No runtime is started implicitly. The `test-support` feature is for deterministic tests.
 
 ## Installation
 

@@ -14,7 +14,9 @@ PLATFORM = FACADE + "-platform"
 MATERIA = "mem-materia-core"
 MATERIA_NATIVE = "mem-materia-backend-native"
 MATERIA_SOURCE = "registry+https://github.com/rust-lang/crates.io-index"
-MATERIA_REQUIREMENT = "^0.3.0"
+MATERIA_REQUIREMENT = "^0.4.0"
+CAP = "cap-potentia"
+CAP_REQUIREMENT = "^0.1.0"
 NATIVE = FACADE + "-backend-native"
 BACKENDS = {
     "linux": FACADE + "-backend-linux",
@@ -34,7 +36,7 @@ def edge(name, cfg=None, optional=False, kind="normal"):
 # Required declared edges, including test-only edges. No build dependencies.
 POLICY = {
     CORE: {edge(MATERIA)},
-    PLATFORM: set(),
+    PLATFORM: {edge(CAP)},
     NATIVE: {
         edge(CORE), edge(PLATFORM), edge(MATERIA_NATIVE),
         edge(MATERIA_NATIVE, kind="dev"),
@@ -106,6 +108,10 @@ def violations(metadata):
                     errors.append(f"{name}: Materia must use the canonical crates.io source")
                 if dep.get("req") != MATERIA_REQUIREMENT:
                     errors.append(f"{name}: Materia must use {MATERIA_REQUIREMENT}")
+            if other == CAP and (dep.get("uses_default_features") or dep.get("path") is not None
+                                 or dep.get("source") != MATERIA_SOURCE or dep.get("registry") is not None
+                                 or dep.get("req") != CAP_REQUIREMENT):
+                errors.append(f"{name}: Cap Potentia must use {CAP_REQUIREMENT} from crates.io without defaults")
             expected_features = required_features(other, dep.get("kind"))
             if set(dep["features"]) != expected_features:
                 errors.append(f"{name}: unexpected feature requests on {other}")
@@ -138,9 +144,9 @@ def fixture():
                  "optional": opt, "target": cfg,
                  "features": sorted(required_features(dep, kind)),
                  "path": str(ROOT / "crates" / dep) if dep in POLICY else None,
-                 "uses_default_features": dep not in (MATERIA, MATERIA_NATIVE),
-                 "source": MATERIA_SOURCE if dep in (MATERIA, MATERIA_NATIVE) else None,
-                 "req": MATERIA_REQUIREMENT if dep in (MATERIA, MATERIA_NATIVE) else "*"}
+                 "uses_default_features": dep not in (MATERIA, MATERIA_NATIVE, CAP),
+                 "source": MATERIA_SOURCE if dep in (MATERIA, MATERIA_NATIVE, CAP) else None,
+                 "req": MATERIA_REQUIREMENT if dep in (MATERIA, MATERIA_NATIVE) else CAP_REQUIREMENT if dep == CAP else "*"}
                 for dep, kind, cfg, opt in sorted(edges, key=repr)
             ],
             "features": {key: sorted(value)
@@ -178,6 +184,14 @@ class BoundaryTests(unittest.TestCase):
             "features": [],
         })
         self.assertTrue(any("forbidden" in e for e in violations(self.data)))
+
+    def test_cap_potentia_registry_and_defaults(self):
+        for field, value in (("source", "git+https://example.invalid"), ("uses_default_features", True),
+                             ("req", "^1.0.0")):
+            with self.subTest(field=field):
+                self.setUp()
+                self.dependency(PLATFORM, CAP)[field] = value
+                self.assertTrue(any("Cap Potentia must use" in e for e in violations(self.data)))
 
     def test_platform_reverse_edge(self):
         self.package(PLATFORM)["dependencies"].append({
