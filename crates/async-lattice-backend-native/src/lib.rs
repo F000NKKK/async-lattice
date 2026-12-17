@@ -6,8 +6,10 @@
 
 mod capability;
 #[cfg(windows)]
+#[path = "event_wait/lib.rs"]
 mod event_wait;
 mod poller;
+#[path = "reactor/lib.rs"]
 mod reactor;
 #[path = "runtime/lib.rs"]
 mod runtime;
