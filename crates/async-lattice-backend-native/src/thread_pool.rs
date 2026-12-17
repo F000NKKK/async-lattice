@@ -1,7 +1,7 @@
 //! Explicit native worker ownership without sharing poll drivers.
 
 use std::{
-    io,
+    fmt, io,
     marker::PhantomData,
     num::NonZeroUsize,
     rc::Rc,
@@ -17,10 +17,25 @@ use async_lattice_core::{
     runtime::{
         oneshot,
         scheduler::{Spawner, TaskHandle},
+        waker::drop_panic_payload_guarded,
     },
 };
 
 use crate::{Runtime, RuntimeHandle};
+
+/// An unexpected panic escaped a native worker's runtime.
+///
+/// Returned as the inner error of an `io::Error` by [`ThreadPool::shutdown`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WorkerPanicked;
+
+impl fmt::Display for WorkerPanicked {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Async Lattice worker panicked")
+    }
+}
+
+impl std::error::Error for WorkerPanicked {}
 
 /// Starts a fixed number of native workers when constructed explicitly.
 ///
@@ -108,6 +123,8 @@ impl ThreadPool {
     ///
     /// Reports the first reactor error or an unexpected worker panic after
     /// joining all workers. An executing poll must return before shutdown.
+    /// A worker panic is reported with [`WorkerPanicked`] as the inner
+    /// error; reactor I/O errors retain their original kind and OS code.
     pub fn shutdown(mut self) -> io::Result<()> {
         self.stop_and_join()
     }
@@ -121,10 +138,13 @@ impl ThreadPool {
         }
         let mut result = Ok(());
         for worker in self.workers.drain(..) {
-            let outcome = worker
-                .thread
-                .join()
-                .unwrap_or_else(|_| Err(io::Error::other("Async Lattice worker panicked")));
+            let outcome = match worker.thread.join() {
+                Ok(outcome) => outcome,
+                Err(payload) => {
+                    drop_panic_payload_guarded(payload);
+                    Err(io::Error::other(WorkerPanicked))
+                }
+            };
             if result.is_ok() {
                 result = outcome;
             }

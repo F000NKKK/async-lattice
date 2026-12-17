@@ -91,7 +91,11 @@ pub(super) fn isolate(action: impl FnOnce()) {
 }
 
 /// Disposes of a caught panic without unwinding through the caller's cleanup.
-pub(crate) fn drop_panic_payload_guarded(mut payload: Box<dyn Any + Send>) {
+///
+/// Native worker owners can use this after joining a panicked thread. If
+/// a payload repeatedly panics during destruction, it is deliberately leaked
+/// after a bounded number of attempts rather than propagating another panic.
+pub fn drop_panic_payload_guarded(mut payload: Box<dyn Any + Send>) {
     for _ in 0..2 {
         match catch_unwind(AssertUnwindSafe(move || drop(payload))) {
             Ok(()) => return,

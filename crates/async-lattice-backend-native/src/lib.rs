@@ -15,9 +15,9 @@ mod thread_pool;
 mod timer;
 
 #[cfg(windows)]
-pub use event_wait::EventWait;
+pub use event_wait::{EventWait, UnexpectedEventWaitResult};
 pub use reactor::Reactor;
 pub use runtime::{Runtime, RuntimeHandle};
 pub use source::Registered;
-pub use thread_pool::{ThreadPool, ThreadPoolHandle};
+pub use thread_pool::{ThreadPool, ThreadPoolHandle, WorkerPanicked};
 pub use timer::SleepUntil;

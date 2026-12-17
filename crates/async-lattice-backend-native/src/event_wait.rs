@@ -5,6 +5,7 @@
 use std::{
     collections::BTreeMap,
     ffi::c_void,
+    fmt,
     future::Future,
     io,
     os::windows::io::{AsRawHandle, BorrowedHandle, OwnedHandle},
@@ -17,10 +18,27 @@ use std::{
     task::{Context, Poll, Waker},
 };
 
+use async_lattice_core::runtime::waker::WakerSlot;
+
 use crate::Reactor;
 
 const PENDING: u32 = u32::MAX;
 const WAIT_OBJECT_0: u32 = 0;
+
+/// An unexpected native status returned by a Windows event wait.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct UnexpectedEventWaitResult {
+    /// The original Windows wait status.
+    pub status: u32,
+}
+
+impl fmt::Display for UnexpectedEventWaitResult {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "unexpected event wait result {}", self.status)
+    }
+}
+
+impl std::error::Error for UnexpectedEventWaitResult {}
 
 type WaitCallback = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void, u32);
 
@@ -38,22 +56,15 @@ unsafe extern "system" {
 
 struct Completion {
     result: AtomicU32,
-    waker: Mutex<Option<Waker>>,
+    waker: WakerSlot,
 }
 
 impl Completion {
     fn new() -> Self {
         Self {
             result: AtomicU32::new(PENDING),
-            waker: Mutex::new(None),
+            waker: WakerSlot::new(),
         }
-    }
-
-    fn take_waker(&self) -> Option<Waker> {
-        self.waker
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
     }
 }
 
@@ -99,9 +110,7 @@ impl EventWaits {
         }
         let count = completed.len();
         for completion in completed {
-            if let Some(waker) = completion.take_waker() {
-                waker.wake();
-            }
+            completion.waker.wake();
         }
         count
     }
@@ -137,6 +146,8 @@ unsafe extern "system" fn completed(
 /// An auto-reset event may be consumed concurrently with cancellation;
 /// dropping a wait does not restore an already consumed signal. Consumers
 /// such as packet queues must always retry the actual operation.
+/// Unexpected native completion statuses are reported as
+/// [`UnexpectedEventWaitResult`] inside the returned I/O error.
 pub struct EventWait {
     wait: NonNull<c_void>,
     context: Box<CallbackContext>,
@@ -206,27 +217,21 @@ impl Future for EventWait {
         let completion = &self.context.completion;
         let mut result = completion.result.load(Ordering::Acquire);
         if result == PENDING {
-            let next = cx.waker().clone();
-            let previous = completion
-                .waker
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .replace(next);
-            drop(previous);
+            completion.waker.register(cx.waker());
             // The callback/driver may complete while the waker is installed.
             result = completion.result.load(Ordering::Acquire);
         }
         match result {
             PENDING => Poll::Pending,
             WAIT_OBJECT_0 => {
-                drop(completion.take_waker());
+                completion.waker.clear();
                 Poll::Ready(Ok(()))
             }
             other => {
-                drop(completion.take_waker());
-                Poll::Ready(Err(io::Error::other(format!(
-                    "unexpected event wait result {other}"
-                ))))
+                completion.waker.clear();
+                Poll::Ready(Err(io::Error::other(UnexpectedEventWaitResult {
+                    status: other,
+                })))
             }
         }
     }
@@ -244,7 +249,7 @@ impl Drop for EventWait {
             CloseThreadpoolWait(self.wait.as_ptr());
         }
         self.reactor.0.event_waits.remove(self.token);
-        drop(self.context.completion.take_waker());
+        self.context.completion.waker.clear();
     }
 }
 
@@ -327,6 +332,54 @@ mod tests {
         fn wake(self: Arc<Self>) {
             self.0.store(true, Ordering::Release);
         }
+    }
+
+    #[test]
+    fn panicking_event_waker_does_not_interrupt_other_notifications() {
+        struct PanickingWake;
+
+        impl Wake for PanickingWake {
+            fn wake(self: Arc<Self>) {
+                panic!("event waker");
+            }
+        }
+
+        let waits = EventWaits::default();
+        let first = Arc::new(Completion::new());
+        let second = Arc::new(Completion::new());
+        let notified = Arc::new(Notified(AtomicBool::new(false)));
+        first
+            .waker
+            .register_owned(Waker::from(Arc::new(PanickingWake)));
+        second.waker.register_owned(Waker::from(notified.clone()));
+        waits.insert(&first).unwrap();
+        waits.insert(&second).unwrap();
+        first.result.store(WAIT_OBJECT_0, Ordering::Release);
+        second.result.store(WAIT_OBJECT_0, Ordering::Release);
+
+        assert_eq!(waits.dispatch(), 2);
+        assert!(notified.0.load(Ordering::Acquire));
+        assert_eq!(waits.dispatch(), 0);
+    }
+
+    #[test]
+    fn unexpected_event_status_is_preserved_in_typed_error() {
+        let reactor = Reactor::new().unwrap();
+        let event = event();
+        // SAFETY: event() creates an event with full access.
+        let mut wait = Box::pin(unsafe { reactor.wait_event(event.as_handle()) }.unwrap());
+        wait.context.completion.result.store(123, Ordering::Release);
+        let mut cx = Context::from_waker(Waker::noop());
+        let Poll::Ready(Err(error)) = wait.as_mut().poll(&mut cx) else {
+            panic!("expected an event wait error");
+        };
+        assert_eq!(error.kind(), io::ErrorKind::Other);
+        assert_eq!(
+            error
+                .get_ref()
+                .and_then(|inner| inner.downcast_ref::<UnexpectedEventWaitResult>()),
+            Some(&UnexpectedEventWaitResult { status: 123 })
+        );
     }
 
     #[test]

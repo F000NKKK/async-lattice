@@ -14,6 +14,68 @@ use super::*;
 const LIMIT: Duration = Duration::from_secs(5);
 
 #[test]
+fn shutdown_reports_worker_panic_and_joins_remaining_workers() {
+    use std::sync::atomic::AtomicBool;
+
+    struct PanickingPayload;
+
+    impl Drop for PanickingPayload {
+        fn drop(&mut self) {
+            panic!("worker panic payload destructor");
+        }
+    }
+
+    let completed = Arc::new(AtomicBool::new(false));
+    let finished = completed.clone();
+    let owner = ThreadPool {
+        handles: Arc::new(Handles {
+            workers: Vec::new(),
+            next: AtomicUsize::new(0),
+        }),
+        workers: vec![
+            Worker {
+                stop: None,
+                thread: thread::spawn(|| std::panic::panic_any(PanickingPayload)),
+            },
+            Worker {
+                stop: None,
+                thread: thread::spawn(move || {
+                    finished.store(true, Ordering::Release);
+                    Ok(())
+                }),
+            },
+        ],
+        _owner: PhantomData,
+    };
+
+    let error = owner.shutdown().unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::Other);
+    assert_eq!(
+        error
+            .get_ref()
+            .and_then(|inner| inner.downcast_ref::<WorkerPanicked>()),
+        Some(&WorkerPanicked)
+    );
+    assert!(completed.load(Ordering::Acquire));
+}
+
+#[test]
+fn shutdown_preserves_the_original_reactor_error() {
+    let owner = ThreadPool {
+        handles: Arc::new(Handles {
+            workers: Vec::new(),
+            next: AtomicUsize::new(0),
+        }),
+        workers: vec![Worker {
+            stop: None,
+            thread: thread::spawn(|| Err(io::Error::from_raw_os_error(123))),
+        }],
+        _owner: PhantomData,
+    };
+    assert_eq!(owner.shutdown().unwrap_err().raw_os_error(), Some(123));
+}
+
+#[test]
 fn worker_stays_available_after_a_task_panic_payload_panics_on_drop() {
     struct PanickingPayload;
 

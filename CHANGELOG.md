@@ -6,6 +6,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Preserve native worker panics and unexpected Windows event wait results as
+  typed inner I/O errors. Shutdown joins all workers even if a panic payload
+  has a panicking destructor; Windows event notification dispatch isolates
+  panicking consumer wakers and uses shared panic-safe waker registration.
+
 - Bump the workspace and its installation examples together, close the release
   notes, and tag only after the registry confirms every published crate.
 
