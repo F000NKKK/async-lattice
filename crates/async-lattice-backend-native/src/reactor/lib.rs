@@ -223,13 +223,16 @@ impl Reactor {
         let timeout = if expired != 0 || timeout.is_zero() {
             Duration::ZERO
         } else {
-            let state = self.0.lock();
-            state
+            let deadline = self
+                .0
+                .lock()
                 .timers
                 .first_key_value()
-                .map_or(timeout, |((deadline, _), _)| {
-                    timeout.min(deadline.saturating_duration_since(Instant::now()))
-                })
+                .map(|((deadline, _), _)| *deadline);
+            // Reading the clock does not require holding the queue lock.
+            deadline.map_or(timeout, |deadline| {
+                timeout.min(deadline.saturating_duration_since(Instant::now()))
+            })
         };
         let mut events = [Event::default(); 64];
         let count = match self.0.poller.wait(timeout, &mut events) {
