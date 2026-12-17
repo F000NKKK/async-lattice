@@ -146,15 +146,15 @@ impl TaskSpawner for RuntimeHandle {
 
 impl BackgroundExecutor for RuntimeHandle {
     fn spawn(&self, task: BoxTask) -> Box<dyn BackgroundTask> {
-        Box::new(self.spawner.spawn_boxed(task))
+        Box::new(self.spawn_task(task))
     }
 
     fn sleep(&self, duration: Duration) -> BoxTask {
-        let reactor = self.reactor.clone();
-        let deadline = Instant::now().checked_add(duration);
+        let handle = self.clone();
+        let deadline = self.now().checked_add(duration);
         Box::pin(async move {
             if let Some(deadline) = deadline {
-                reactor.sleep_until(deadline).await;
+                handle.sleep_until(deadline).await;
             } else {
                 pending::<()>().await;
             }
