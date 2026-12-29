@@ -6,6 +6,12 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Runtime
+
+- Register a new native readiness waiter with one reactor lock and skip cleanup
+  locking after readiness delivery. Preserve exclusive waiter ownership,
+  cancellation and waker replacement without changing kernel interest semantics.
+
 ## [0.5.0] - 2026-12-18
 
 ### Runtime

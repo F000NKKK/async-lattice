@@ -138,23 +138,27 @@ impl<T> Waiter<'_, T> {
     fn poll(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         let reactor = &self.source.reactor.0;
         let token = self.source.token;
-        let mut state = reactor.lock();
-        let entry = state.entries.get_mut(&token).expect("live registration");
-        if let Some(error) = entry.error {
-            return Poll::Ready(Err(io::Error::from_raw_os_error(error)));
-        }
-        let slot = entry.slot(self.interest);
-        if self.registered && slot.is_none() {
-            return Poll::Ready(Ok(()));
-        }
-        if slot
-            .as_ref()
-            .is_some_and(|waker| waker.will_wake(cx.waker()))
-        {
-            return Poll::Pending;
+        // Only an already-installed waiter needs the reuse/delivery check.
+        // The active flag excludes other waiters in this direction.
+        if self.registered {
+            let mut state = reactor.lock();
+            let entry = state.entries.get_mut(&token).expect("live registration");
+            if let Some(error) = entry.error {
+                return Poll::Ready(Err(io::Error::from_raw_os_error(error)));
+            }
+            let slot = entry.slot(self.interest);
+            if slot.is_none() {
+                self.registered = false;
+                return Poll::Ready(Ok(()));
+            }
+            if slot
+                .as_ref()
+                .is_some_and(|waker| waker.will_wake(cx.waker()))
+            {
+                return Poll::Pending;
+            }
         }
         // Never clone or drop an external waker under the reactor lock.
-        drop(state);
         let waker = cx.waker().clone();
         let mut state = reactor.lock();
         let entry = state.entries.get_mut(&token).expect("live registration");
@@ -165,6 +169,7 @@ impl<T> Waiter<'_, T> {
         }
         let slot = entry.slot(self.interest);
         if self.registered && slot.is_none() {
+            self.registered = false;
             drop(state);
             drop_guarded(waker);
             return Poll::Ready(Ok(()));
@@ -196,6 +201,10 @@ impl<T> Waiter<'_, T> {
 
 impl<T> Drop for Waiter<'_, T> {
     fn drop(&mut self) {
+        if !self.registered {
+            self.active.store(false, Ordering::Release);
+            return;
+        }
         let reactor = &self.source.reactor.0;
         let token = self.source.token;
         let mut state = reactor.lock();

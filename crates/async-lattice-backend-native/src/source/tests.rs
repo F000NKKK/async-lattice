@@ -227,3 +227,45 @@ fn pooled_owned_receive_returns_slot_after_cancellation_error_and_delivery() {
     assert_eq!(recycled.as_ref().as_ptr(), pointer);
     assert_eq!(recycled.as_ref(), [0; 64]);
 }
+
+#[test]
+fn readiness_delivery_clears_the_waiter_before_releasing_its_direction() {
+    use super::{Interest, Waiter};
+    use std::future::poll_fn;
+
+    let mut runtime = Runtime::new().unwrap();
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let address = socket.local_addr().unwrap();
+    socket.set_nonblocking(true).unwrap();
+    let source = runtime.handle().reactor().register(socket).unwrap();
+    let sender = UdpSocket::bind("127.0.0.1:0").unwrap();
+
+    for _ in 0..2 {
+        assert!(!source.read.swap(true, Ordering::AcqRel));
+        let mut waiter = Waiter {
+            source: &source,
+            interest: Interest::Read,
+            active: &source.read,
+            registered: false,
+        };
+        assert!(
+            waiter
+                .poll(&mut Context::from_waker(Waker::noop()))
+                .is_pending()
+        );
+        assert!(waiter.registered);
+        sender.send_to(b"x", address).unwrap();
+        runtime
+            .block_on_until(
+                Instant::now() + Duration::from_secs(2),
+                poll_fn(|cx| waiter.poll(cx)),
+            )
+            .unwrap()
+            .unwrap();
+        assert!(!waiter.registered);
+        assert!(source.read.load(Ordering::Acquire));
+        drop(waiter);
+        assert!(!source.read.load(Ordering::Acquire));
+        assert_eq!(source.get_ref().recv_from(&mut [0; 1]).unwrap().0, 1);
+    }
+}
