@@ -346,3 +346,150 @@ fn expired_root_releases_only_its_registered_timer_without_polling() {
         7
     );
 }
+
+#[test]
+fn readiness_survives_data_arrival_between_would_block_and_wait() {
+    use async_lattice_platform::readiness::ReadySource;
+
+    let reactor = Reactor::new().unwrap();
+    let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let address = socket.local_addr().unwrap();
+    socket.set_nonblocking(true).unwrap();
+    let source = reactor.register(socket).unwrap();
+    let peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let mut buffer = [0; 1];
+
+    for value in [7, 8, 9] {
+        assert_eq!(
+            source.get_ref().recv_from(&mut buffer).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        // Send after WouldBlock but before the next readiness future exists.
+        // An edge-triggered poller might dispatch this event while no waiter
+        // is installed, so a later waiter must still observe readability.
+        peer.send_to(&[value], address).unwrap();
+        reactor.wait(Duration::ZERO).unwrap();
+        reactor
+            .block_on_until(
+                Instant::now() + Duration::from_secs(2),
+                source.ready(Interest::Read),
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(source.get_ref().recv_from(&mut buffer).unwrap().0, 1);
+        assert_eq!(buffer, [value]);
+    }
+}
+
+#[test]
+fn repeated_direct_readiness_does_not_consume_unread_datagram() {
+    use async_lattice_platform::readiness::ReadySource;
+
+    let reactor = Reactor::new().unwrap();
+    let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let address = socket.local_addr().unwrap();
+    socket.set_nonblocking(true).unwrap();
+    let source = reactor.register(socket).unwrap();
+    let peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    peer.send_to(b"x", address).unwrap();
+
+    // Direct readiness is an advisory notification, not a receive operation.
+    // Repeated calls must work even when no new edge has occurred.
+    for _ in 0..3 {
+        reactor
+            .block_on_until(
+                Instant::now() + Duration::from_secs(2),
+                source.ready(Interest::Read),
+            )
+            .unwrap()
+            .unwrap();
+    }
+    let mut buffer = [0; 1];
+    assert_eq!(source.get_ref().recv_from(&mut buffer).unwrap().0, 1);
+    assert_eq!(&buffer, b"x");
+    assert_eq!(
+        source.get_ref().recv_from(&mut buffer).unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+}
+
+#[test]
+fn overlapping_read_is_rejected_without_cancelling_the_original_waiter() {
+    use async_lattice_platform::readiness::ReadySource;
+
+    let reactor = Reactor::new().unwrap();
+    let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let address = socket.local_addr().unwrap();
+    socket.set_nonblocking(true).unwrap();
+    let source = reactor.register(socket).unwrap();
+    let peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let mut cx = Context::from_waker(Waker::noop());
+    let mut original = async_lattice_core::pin!(source.ready(Interest::Read));
+    assert!(original.as_mut().poll(&mut cx).is_pending());
+
+    {
+        let mut overlapping = async_lattice_core::pin!(source.ready(Interest::Read));
+        let Poll::Ready(Err(error)) = overlapping.as_mut().poll(&mut cx) else {
+            panic!("overlapping read must fail explicitly");
+        };
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+    }
+    {
+        let mut write = async_lattice_core::pin!(source.ready(Interest::Write));
+        // The opposite direction can be either ready or parked. Cancelling
+        // it must not remove the original read registration.
+        assert!(!matches!(write.as_mut().poll(&mut cx), Poll::Ready(Err(_))));
+    }
+    peer.send_to(b"x", address).unwrap();
+    reactor
+        .block_on_until(Instant::now() + Duration::from_secs(2), original.as_mut())
+        .unwrap()
+        .unwrap();
+    let mut buffer = [0; 1];
+    assert_eq!(source.get_ref().recv_from(&mut buffer).unwrap().0, 1);
+    assert_eq!(&buffer, b"x");
+}
+
+#[test]
+fn stale_registration_event_cannot_wake_a_new_source() {
+    use async_lattice_platform::readiness::ReadySource;
+
+    let reactor = Reactor::new().unwrap();
+    let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    socket.set_nonblocking(true).unwrap();
+    let old = reactor.register(socket).unwrap();
+    let old_token = *reactor.0.lock().entries.keys().next().unwrap();
+    drop(old);
+
+    let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let address = socket.local_addr().unwrap();
+    socket.set_nonblocking(true).unwrap();
+    let current = reactor.register(socket).unwrap();
+    let token = *reactor.0.lock().entries.keys().next().unwrap();
+    assert_ne!(old_token, token);
+
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let waker = Waker::from(Arc::new(TestWake {
+        wakes: Arc::clone(&wakes),
+        panics: false,
+    }));
+    let mut cx = Context::from_waker(&waker);
+    let mut read = async_lattice_core::pin!(current.ready(Interest::Read));
+    assert!(read.as_mut().poll(&mut cx).is_pending());
+
+    // Inject an event already copied out of a kernel event queue before the
+    // old source was removed. It must not be delivered to a new source.
+    reactor.0.dispatch(old_token, READ);
+    assert_eq!(wakes.load(Ordering::SeqCst), 0);
+    assert!(read.as_mut().poll(&mut cx).is_pending());
+
+    let peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    peer.send_to(b"x", address).unwrap();
+    reactor
+        .block_on_until(Instant::now() + Duration::from_secs(2), read.as_mut())
+        .unwrap()
+        .unwrap();
+    let mut buffer = [0; 1];
+    assert_eq!(current.get_ref().recv_from(&mut buffer).unwrap().0, 1);
+    assert_eq!(&buffer, b"x");
+}
