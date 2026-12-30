@@ -166,7 +166,7 @@ fn timeout_returns_value_when_future_wins() {
 #[test]
 fn timeout_elapsed_when_timer_wins() {
     let executor = FakeExecutor::default();
-    let mut fut = Box::pin(timeout(
+    let mut fut = std::pin::pin!(timeout(
         &executor,
         Duration::from_millis(1),
         std::future::pending::<()>(),
@@ -199,7 +199,7 @@ fn user_future_dropped_on_deadline() {
         std::future::pending::<()>().await;
         "never"
     };
-    let mut fut = Box::pin(timeout(&executor, Duration::from_millis(1), fut));
+    let mut fut = std::pin::pin!(timeout(&executor, Duration::from_millis(1), fut));
     let (waker, _count) = counting_waker();
     let mut cx = Context::from_waker(&waker);
     assert!(fut.as_mut().poll(&mut cx).is_pending());
@@ -289,7 +289,7 @@ fn zero_duration_prefers_ready_future() {
 #[test]
 fn sleep_awaitable_as_future() {
     let executor = FakeExecutor::default();
-    let mut sleep = Box::pin(Sleep::new(&executor, Duration::from_millis(1)));
+    let mut sleep = std::pin::pin!(Sleep::new(&executor, Duration::from_millis(1)));
     let (waker, _count) = counting_waker();
     let mut cx = Context::from_waker(&waker);
     assert!(Future::poll(sleep.as_mut(), &mut cx).is_pending());
@@ -303,7 +303,7 @@ fn fired_timer_wakes_registered_task() {
     // manual-poll tests above see `Pending` for a reason and not because wakes
     // are dropped.
     let executor = FakeExecutor::default();
-    let mut sleep = Box::pin(Sleep::new(&executor, Duration::from_millis(1)));
+    let mut sleep = std::pin::pin!(Sleep::new(&executor, Duration::from_millis(1)));
     let (waker, count) = counting_waker();
     let mut cx = Context::from_waker(&waker);
     assert!(Future::poll(sleep.as_mut(), &mut cx).is_pending());

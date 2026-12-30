@@ -115,7 +115,7 @@ fn fifo_fairness_grants_in_submission_order() {
     assert_eq!(sem.waiting(), 1);
 
     let second = sem.acquire();
-    let mut second = Box::pin(second);
+    let mut second = std::pin::pin!(second);
     let (w2, c2) = counting_waker();
     let mut cx2 = Context::from_waker(&w2);
     assert!(second.as_mut().poll(&mut cx2).is_pending());
@@ -157,7 +157,7 @@ fn dropping_queued_waiter_hands_permit_to_next() {
     let mut cx1 = Context::from_waker(&w1);
     assert!(first.as_mut().poll(&mut cx1).is_pending());
 
-    let mut second = Box::pin(sem.acquire());
+    let mut second = std::pin::pin!(sem.acquire());
     let (w2, c2) = counting_waker();
     let mut cx2 = Context::from_waker(&w2);
     assert!(second.as_mut().poll(&mut cx2).is_pending());
@@ -183,7 +183,7 @@ fn dropping_dropped_middle_waiter_does_not_lose_wakeup() {
     let sem = Semaphore::new(1);
     // Occupy the permit.
     let held = sem.try_acquire().unwrap();
-    let mut a = Box::pin(sem.acquire());
+    let mut a = std::pin::pin!(sem.acquire());
     let (wa, wa_count) = counting_waker();
     let mut cxa = Context::from_waker(&wa);
     assert!(a.as_mut().poll(&mut cxa).is_pending());
@@ -211,11 +211,11 @@ fn dropping_dropped_middle_waiter_does_not_lose_wakeup() {
 fn close_wakes_all_waiters_with_closed() {
     let sem = Semaphore::new(1);
     let _held = sem.try_acquire().expect("occupy the only permit");
-    let mut a = Box::pin(sem.acquire());
+    let mut a = std::pin::pin!(sem.acquire());
     let (wa, ca) = counting_waker();
     let mut cxa = Context::from_waker(&wa);
     assert!(a.as_mut().poll(&mut cxa).is_pending());
-    let mut b = Box::pin(sem.acquire_owned());
+    let mut b = std::pin::pin!(sem.acquire_owned());
     let (wb, cb) = counting_waker();
     let mut cxb = Context::from_waker(&wb);
     assert!(b.as_mut().poll(&mut cxb).is_pending());
@@ -265,7 +265,7 @@ fn owned_permit_outlives_semaphore_handle() {
 fn owned_acquire_waits_then_grants() {
     let sem = Semaphore::new(1);
     let held = sem.try_acquire_owned().unwrap();
-    let mut wait = Box::pin(sem.acquire_owned());
+    let mut wait = std::pin::pin!(sem.acquire_owned());
     let (w, c) = counting_waker();
     let mut cx = Context::from_waker(&w);
     assert!(wait.as_mut().poll(&mut cx).is_pending());
@@ -322,7 +322,7 @@ fn noop_waker_smoke() {
     // Ensure a noop waker does not panic on the slow path.
     let sem = Semaphore::new(1);
     let _held = sem.try_acquire().unwrap();
-    let mut fut = Box::pin(sem.acquire());
+    let mut fut = std::pin::pin!(sem.acquire());
     let waker = noop_waker();
     let mut cx = Context::from_waker(&waker);
     assert!(fut.as_mut().poll(&mut cx).is_pending());
@@ -396,7 +396,7 @@ fn fresh_waiter_cannot_overtake_queued_head_on_release() {
     let held = sem.try_acquire().expect("occupy the only permit");
 
     // A waits: first poll parks it as head.
-    let mut a = Box::pin(sem.acquire());
+    let mut a = std::pin::pin!(sem.acquire());
     let (wa, ca) = counting_waker();
     let mut cxa = Context::from_waker(&wa);
     assert!(a.as_mut().poll(&mut cxa).is_pending());
@@ -407,7 +407,7 @@ fn fresh_waiter_cannot_overtake_queued_head_on_release() {
     assert_eq!(sem.available_permits(), 1, "release raised the free count");
 
     // Fresh C arrives before A re-polls.
-    let mut c = Box::pin(sem.acquire());
+    let mut c = std::pin::pin!(sem.acquire());
     let (wc, cc) = counting_waker();
     let mut cxc = Context::from_waker(&wc);
     let c_poll = c.as_mut().poll(&mut cxc);
@@ -444,7 +444,7 @@ fn try_acquire_fails_while_a_waiter_is_queued() {
     // synchronous steal even though `available_permits()` is non-zero.
     let sem = Semaphore::new(1);
     let held = sem.try_acquire().expect("occupy the only permit");
-    let mut a = Box::pin(sem.acquire());
+    let mut a = std::pin::pin!(sem.acquire());
     let (wa, ca) = counting_waker();
     let mut cxa = Context::from_waker(&wa);
     assert!(a.as_mut().poll(&mut cxa).is_pending());
@@ -474,7 +474,7 @@ fn release_always_wakes_registered_head() {
     let sem = Semaphore::new(1);
     let held = sem.try_acquire().expect("occupy the only permit");
 
-    let mut a = Box::pin(sem.acquire());
+    let mut a = std::pin::pin!(sem.acquire());
     let (wa, ca) = counting_waker();
     let mut cxa = Context::from_waker(&wa);
     assert!(a.as_mut().poll(&mut cxa).is_pending(), "A parked");
@@ -503,13 +503,13 @@ fn head_first_poll_then_release_has_no_lost_window() {
     let held = sem.try_acquire().expect("occupy the only permit");
 
     // A becomes head and parks.
-    let mut a = Box::pin(sem.acquire());
+    let mut a = std::pin::pin!(sem.acquire());
     let (wa, ca) = counting_waker();
     let mut cxa = Context::from_waker(&wa);
     assert!(a.as_mut().poll(&mut cxa).is_pending());
 
     // B polls afterwards and parks behind A.
-    let mut b = Box::pin(sem.acquire());
+    let mut b = std::pin::pin!(sem.acquire());
     let (wb, cb) = counting_waker();
     let mut cxb = Context::from_waker(&wb);
     assert!(b.as_mut().poll(&mut cxb).is_pending());
@@ -546,7 +546,7 @@ fn cancel_head_after_being_woken_passes_permit_to_next() {
     let mut cxa = Context::from_waker(&wa);
     assert!(a.as_mut().poll(&mut cxa).is_pending());
 
-    let mut b = Box::pin(sem.acquire());
+    let mut b = std::pin::pin!(sem.acquire());
     let (wb, cb) = counting_waker();
     let mut cxb = Context::from_waker(&wb);
     assert!(b.as_mut().poll(&mut cxb).is_pending());
@@ -572,7 +572,7 @@ fn cancel_non_head_does_not_disturb_head() {
     let sem = Semaphore::new(1);
     let held = sem.try_acquire().expect("occupy the only permit");
 
-    let mut a = Box::pin(sem.acquire());
+    let mut a = std::pin::pin!(sem.acquire());
     let (wa, ca) = counting_waker();
     let mut cxa = Context::from_waker(&wa);
     assert!(a.as_mut().poll(&mut cxa).is_pending());
@@ -599,11 +599,11 @@ fn cancel_non_head_does_not_disturb_head() {
 fn close_wakes_head_and_all_queued_waiters() {
     let sem = Semaphore::new(1);
     let _held = sem.try_acquire().expect("occupy the only permit");
-    let mut a = Box::pin(sem.acquire());
+    let mut a = std::pin::pin!(sem.acquire());
     let (wa, ca) = counting_waker();
     let mut cxa = Context::from_waker(&wa);
     assert!(a.as_mut().poll(&mut cxa).is_pending());
-    let mut b = Box::pin(sem.acquire_owned());
+    let mut b = std::pin::pin!(sem.acquire_owned());
     let (wb, cb) = counting_waker();
     let mut cxb = Context::from_waker(&wb);
     assert!(b.as_mut().poll(&mut cxb).is_pending());
@@ -673,13 +673,13 @@ fn two_releases_before_head_repoll_cascade_wakes_next_head() {
     assert_eq!(sem.available_permits(), 0);
 
     // A parks as head.
-    let mut a = Box::pin(sem.acquire());
+    let mut a = std::pin::pin!(sem.acquire());
     let (wa, ca) = counting_waker();
     let mut cxa = Context::from_waker(&wa);
     assert!(a.as_mut().poll(&mut cxa).is_pending());
 
     // B parks behind A.
-    let mut b = Box::pin(sem.acquire());
+    let mut b = std::pin::pin!(sem.acquire());
     let (wb, cb) = counting_waker();
     let mut cxb = Context::from_waker(&wb);
     assert!(b.as_mut().poll(&mut cxb).is_pending());

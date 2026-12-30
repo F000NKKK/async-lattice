@@ -57,8 +57,8 @@ fn cancellation_does_not_consume_another_listeners_change() {
     let counter = Arc::new(Counter::default());
     let waker = Waker::from(counter.clone());
     let mut cx = Context::from_waker(&waker);
-    let mut a = Box::pin(first.wait());
-    let mut b = Box::pin(second.wait());
+    let mut a = std::pin::pin!(first.wait());
+    let mut b = std::pin::pin!(second.wait());
     let mut c = Box::pin(cancelled.wait());
     assert!(a.as_mut().poll(&mut cx).is_pending());
     assert!(b.as_mut().poll(&mut cx).is_pending());
