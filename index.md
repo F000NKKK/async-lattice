@@ -67,3 +67,13 @@ See the CI workflow for packaging and per-platform verification. The
 core dependency assertion permits only the canonical Materia Core dependency.
 The package check verifies published dependencies without a local registry patch.
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the separate archive-consumer check.
+
+## Linux readiness research
+
+Run `python3 scripts/probe_persistent_epoll.py` on Linux to compare the
+registration lifecycles in a single-threaded loopback experiment. It checks
+readiness before waiter registration, direct repeated readability via a
+level probe, half-close/EOF and idle writable notifications. Counts exclude
+reactor setup/wake descriptors and are successful epoll API calls, not
+whole-process syscall traces or a runtime performance result. This script
+is isolated from the Rust backend and publication graph.

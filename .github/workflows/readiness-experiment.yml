@@ -1,0 +1,29 @@
+name: Linux readiness experiment
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/probe_persistent_epoll.py'
+      - '.github/workflows/readiness-experiment.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Record environment
+        run: |
+          uname -a
+          python3 --version
+      - name: Compare level and persistent edge registration
+        run: python3 scripts/probe_persistent_epoll.py
